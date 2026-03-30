@@ -1,0 +1,318 @@
+<html><head><meta charset="utf-8"><title>Documentação Completa</title></head><body>
+<h1>Documentação Completa — Aplicação Dashboard Bar Rua Direita / GAM</h1>
+<p>&nbsp;</p>
+<p>Versão: 1.0</p>
+<p>Data: 2026-03-14</p>
+<p>Projeto: `menver/bar-rua-direita-dashboard`</p>
+<p>&nbsp;</p>
+<p>---</p>
+<p>&nbsp;</p>
+<h2>1) Objetivo da aplicação</h2>
+<p>&nbsp;</p>
+<p>O Dashboard Bar Rua Direita / GAM é uma aplicação web de gestão financeira para dois negócios:</p>
+<p>• **Bar Rua Direita** (`business=brd`)</p>
+<p>• **GAM Asian Bar** (`business=gam`)</p>
+<p>&nbsp;</p>
+<p>A aplicação consolida indicadores financeiros e operacionais por período, com filtros por plano de contas, suportando:</p>
+<p>• análise de resultado (receitas, gastos, lucratividade e rentabilidade);</p>
+<p>• análise operacional (gastos fixos/variáveis/investimentos e margem de contribuição);</p>
+<p>• análise de provisionamentos;</p>
+<p>• análises de endividamento (Página 4, tecnicamente implementada e disponível via URL).</p>
+<p>&nbsp;</p>
+<p>Também existe um fluxo operacional de atualização de dados via Google Drive com validação de qualidade e smoke test.</p>
+<p>&nbsp;</p>
+<p>---</p>
+<p>&nbsp;</p>
+<h2>2) Visão de arquitetura</h2>
+<p>&nbsp;</p>
+<h3>2.1 Stack</h3>
+<p>• **Backend:** FastAPI (Python)</p>
+<p>• **Template engine:** Jinja2</p>
+<p>• **Visualização:** Plotly.js / Plotly Python</p>
+<p>• **Banco:** PostgreSQL 16</p>
+<p>• **ORM/DB access:** SQLAlchemy</p>
+<p>• **Containerização:** Docker + Docker Compose</p>
+<p>• **Integração de dados:** `gog` CLI (Google Drive)</p>
+<p>&nbsp;</p>
+<h3>2.2 Componentes principais</h3>
+<p>• `main.py`: API + regras de negócio + geração de gráficos</p>
+<p>• `templates/dashboard.html`: interface principal</p>
+<p>• `templates/_charts_render.html`: render dinâmico e binding de eventos de Pareto</p>
+<p>• `pareto.js`: modal Pareto + drilldown de itens</p>
+<p>• `scripts/update_from_drive.sh`: atualização de dados</p>
+<p>• `ops/check_data_divergence.py`: quality gate / detecção de divergência</p>
+<p>• `scripts/smoke.sh`: validação funcional pós-atualização</p>
+<p>&nbsp;</p>
+<h3>2.3 Fluxo macro</h3>
+<p>1. Usuário acessa `/` com filtros de período/negócio/plano.</p>
+<p>2. Backend consulta tabelas no Postgres e monta métricas/séries.</p>
+<p>3. Backend renderiza template com KPIs + gráficos Plotly.</p>
+<p>4. Na Página 2, `pareto.js` habilita drilldown interativo:</p>
+<p>   - clique no gráfico de barras;</p>
+<p>   - chamada de `/pareto`;</p>
+<p>   - clique em barra do Pareto;</p>
+<p>   - chamada de `/pareto_items`.</p>
+<p>&nbsp;</p>
+<p>---</p>
+<p>&nbsp;</p>
+<h2>3) Infraestrutura e deploy</h2>
+<p>&nbsp;</p>
+<h2>3.1 `docker-compose.yml`</h2>
+<p>Serviços:</p>
+<p>• `db` (Postgres): persistência em volume `pgdata`</p>
+<p>• `app` (FastAPI): expõe `APP_PORT` (default `8088`) mapeado para porta interna `8080`</p>
+<p>&nbsp;</p>
+<p>Montagens importantes no `app`:</p>
+<p>• `./:/workspace` (código e scripts)</p>
+<p>• `/usr/local/bin/gog:/usr/local/bin/gog:ro`</p>
+<p>• `/root/.config/gogcli:/root/.config/gogcli:ro`</p>
+<p>&nbsp;</p>
+<h2>3.2 `Dockerfile`</h2>
+<p>Imagem base: `python:3.12-slim`</p>
+<p>Instala:</p>
+<p>• dependências Python (fastapi, uvicorn, jinja2, sqlalchemy, psycopg2, pandas, openpyxl, plotly)</p>
+<p>• utilitários (`curl`, `unzip`, `rclone`)</p>
+<p>&nbsp;</p>
+<h2>3.3 Variáveis críticas (`.env`)</h2>
+<p>• `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`</p>
+<p>• `ADMIN_UPDATE_TOKEN`</p>
+<p>• `ALLOW_UNAUTH_UPDATE`</p>
+<p>• `UPDATE_WORKDIR`, `UPDATE_COMMAND`, `UPDATE_TIMEOUT_SEC`</p>
+<p>• `GOG_ACCOUNT`, `GOG_KEYRING_BACKEND`, `GOG_KEYRING_PASSWORD`</p>
+<p>&nbsp;</p>
+<h3>3.4 Segurança operacional</h3>
+<p>• Não versionar `.env` com segredos.</p>
+<p>• Manter `ALLOW_UNAUTH_UPDATE=false` em produção.</p>
+<p>• Rotacionar periodicamente:</p>
+<p>  - `POSTGRES_PASSWORD`</p>
+<p>  - `ADMIN_UPDATE_TOKEN`</p>
+<p>  - senha do keyring do `gog`.</p>
+<p>&nbsp;</p>
+<p>---</p>
+<p>&nbsp;</p>
+<h2>4) Back-end (FastAPI)</h2>
+<p>&nbsp;</p>
+<h2>4.1 Endpoints HTTP</h2>
+<p>&nbsp;</p>
+<h3>`GET /`</h3>
+<p>Renderiza o dashboard HTML com filtros:</p>
+<p>• globais: `business`, `plano`, `page`</p>
+<p>• página 1: `p1_cards_start`, `p1_cards_end`, `p1_cards_preset`, `p1_start`, `p1_end`</p>
+<p>• página 2: `p2_charts_start`, `p2_charts_end`, `p2_vel_start`, `p2_vel_end`, `p2_vel_preset`</p>
+<p>• página 3: `p3_start`, `p3_end`, `p3_pe_mode`</p>
+<p>• página 4: `p4_start`, `p4_end`</p>
+<p>&nbsp;</p>
+<h3>`GET /pareto`</h3>
+<p>Calcula Pareto por `plano_contas` para um `tag` e `month` (com interseção opcional de janela de gráficos).</p>
+<p>&nbsp;</p>
+<h3>`GET /pareto_items`</h3>
+<p>Drilldown por itens (destino/observações) de um `plano_contas` dentro do mês e tag selecionados.</p>
+<p>&nbsp;</p>
+<h3>`POST /admin/update-data/start`</h3>
+<p>Dispara atualização assíncrona de dados (com lock e log).</p>
+<p>&nbsp;</p>
+<h3>`GET /admin/update-data/status`</h3>
+<p>Retorna estado da atualização + tail do log.</p>
+<p>&nbsp;</p>
+<h2>4.2 Motor de atualização assíncrona</h2>
+<p>Implementado por `_run_update_async` + thread daemon:</p>
+<p>• executa comando shell configurável (`UPDATE_COMMAND`)</p>
+<p>• registra log em arquivo</p>
+<p>• aplica timeout</p>
+<p>• atualiza estado em memória (`_update_state`)</p>
+<p>• remove lock ao finalizar</p>
+<p>&nbsp;</p>
+<h2>4.3 Regras de cálculo principais</h2>
+<p>• Receitas totais = `Receitas + Receita_Nao_Operacional`</p>
+<p>• Gastos totais = `|Gastos_Fixos| + |Gastos_Variaveis| + |Investimentos|`</p>
+<p>• Resultado mensal = receita total - gastos totais</p>
+<p>• Lucratividade (%) = resultado / receita de vendas</p>
+<p>• Rentabilidade (%) = resultado / gastos totais</p>
+<p>• Margem de contribuição (%) = (receita - gastos variáveis) / receita</p>
+<p>• Ponto de equilíbrio = (custos fixos + investimentos) / margem de contribuição</p>
+<p>&nbsp;</p>
+<p>---</p>
+<p>&nbsp;</p>
+<h2>5) Modelo de dados</h2>
+<p>&nbsp;</p>
+<h2>5.1 Tabelas operacionais</h2>
+<p>• `compras`</p>
+<p>• `pagamentos`</p>
+<p>• `provisionamentos`</p>
+<p>• `compras_gam`</p>
+<p>• `pagamentos_gam`</p>
+<p>• `provisionamentos_gam`</p>
+<p>&nbsp;</p>
+<h2>5.2 Colunas de referência</h2>
+<p>`comp_date`, `pgto_date`, `venc_date`, `tag`, `valor`, `plano_contas`, `destino`, `observacoes`, `banco`, `status`</p>
+<p>&nbsp;</p>
+<h2>5.3 Mapeamento por negócio</h2>
+<p>Função `_tables(business)`:</p>
+<p>• `brd` -&gt; `pagamentos`, `provisionamentos`, `compras`</p>
+<p>• `gam` -&gt; `pagamentos_gam`, `provisionamentos_gam`, `compras_gam`</p>
+<p>&nbsp;</p>
+<h2>5.4 Qualidade e auditoria</h2>
+<p>Script `ops/check_data_divergence.py` cria/atualiza snapshots em `dq_snapshots` com:</p>
+<p>• volume de linhas</p>
+<p>• datas min/max</p>
+<p>• % não nulo da data primária</p>
+<p>• soma de valores</p>
+<p>• presença de tags críticas</p>
+<p>• comparação com snapshot anterior para alertas de variação extrema</p>
+<p>&nbsp;</p>
+<p>---</p>
+<p>&nbsp;</p>
+<h2>6) Front-end e experiência de uso</h2>
+<p>&nbsp;</p>
+<h2>6.1 Estrutura visual</h2>
+<p>Arquivo: `templates/dashboard.html`</p>
+<p>&nbsp;</p>
+<p>Componentes principais:</p>
+<p>• cabeçalho com seleção de negócio/plano</p>
+<p>• botão **Atualizar Dados** com indicador de status</p>
+<p>• navegação por páginas (1, 2, 3, 4)</p>
+<p>• filtros específicos por página</p>
+<p>• grade de cards e gráficos</p>
+<p>&nbsp;</p>
+<h2>6.2 Mapa de telas (funcional)</h2>
+<p>&nbsp;</p>
+<h3>Página 1 — Resultados</h3>
+<p>• Cards de KPI (7)</p>
+<p>• Faturamento</p>
+<p>• Resultado</p>
+<p>• Lucratividade</p>
+<p>• Rentabilidade</p>
+<p>&nbsp;</p>
+<h3>Página 2 — Operacional</h3>
+<p>• Receita vs Margem de contribuição</p>
+<p>• 3 velocímetros (% gastos no faturamento)</p>
+<p>• 3 gráficos de gastos (variáveis, fixos, investimentos)</p>
+<p>• Clique nos gráficos de gasto abre Pareto</p>
+<p>&nbsp;</p>
+<h3>Página 3 — Provisionamentos</h3>
+<p>• Receita vs Ponto de equilíbrio (base total ou só vendas)</p>
+<p>• Provisionado de gastos variáveis/fixos/investimentos</p>
+<p>&nbsp;</p>
+<h3>Página 4 — Endividamento</h3>
+<p>• Receita vs GV por compra/pagamento/vencimento</p>
+<p>• Receitas vs margens por abordagem</p>
+<p>• Saldo mensal e acumulado (pagamento - compra)</p>
+<p>&nbsp;</p>
+<p>&gt; Observação de governança: havia diretriz anterior para manter Página 4 adiada/oculta até regra formal; tecnicamente a página está implementada e acessível via rota/navegação atual.</p>
+<p>&nbsp;</p>
+<h2>6.3 Pareto e drilldown</h2>
+<p>Arquivo: `pareto.js`</p>
+<p>• cria modal on-demand</p>
+<p>• consulta endpoint `/pareto`</p>
+<p>• renderiza barras + curva acumulada</p>
+<p>• no clique da barra, consulta `/pareto_items`</p>
+<p>• mostra tabela de itens com filtro de limite (Top 50/100/300/todos)</p>
+<p>&nbsp;</p>
+<p>---</p>
+<p>&nbsp;</p>
+<h2>7) Pipeline de atualização de dados</h2>
+<p>&nbsp;</p>
+<h2>7.1 Script principal</h2>
+<p>Arquivo: `scripts/update_from_drive.sh`</p>
+<p>&nbsp;</p>
+<p>Etapas:</p>
+<p>1. Download de 6 planilhas do Google Drive (IDs fixos)</p>
+<p>2. Seleção de aba (prioriza nome com `(2)`)</p>
+<p>3. Normalização de colunas e tipos</p>
+<p>4. `TRUNCATE` + recarga total por tabela</p>
+<p>5. Validação com `check_data_divergence.py`</p>
+<p>6. Smoke test (`/`, `/pareto`, `/pareto_items`)</p>
+<p>&nbsp;</p>
+<h2>7.2 Mapeamento de origem para destino</h2>
+<p>• BRD compra -&gt; `compras`</p>
+<p>• BRD pagamento -&gt; `pagamentos`</p>
+<p>• BRD vencimento -&gt; `provisionamentos`</p>
+<p>• GAM compra -&gt; `compras_gam`</p>
+<p>• GAM pagamento -&gt; `pagamentos_gam`</p>
+<p>• GAM vencimento -&gt; `provisionamentos_gam`</p>
+<p>&nbsp;</p>
+<h2>7.3 Critérios de sucesso da atualização</h2>
+<p>• retorno do script = 0</p>
+<p>• `DQ_OK`</p>
+<p>• smoke OK</p>
+<p>• dashboard renderizando sem erros</p>
+<p>&nbsp;</p>
+<p>---</p>
+<p>&nbsp;</p>
+<h2>8) Operação e suporte</h2>
+<p>&nbsp;</p>
+<h2>8.1 Comandos úteis</h2>
+<p>Subir stack:</p>
+<pre style="background:#f5f5f5;padding:10px;border:1px solid #ddd;">
+docker compose up -d --build
+</pre>
+<p>&nbsp;</p>
+<p>Smoke:</p>
+<pre style="background:#f5f5f5;padding:10px;border:1px solid #ddd;">
+./scripts/smoke.sh http://127.0.0.1:8088
+</pre>
+<p>&nbsp;</p>
+<p>Backup:</p>
+<pre style="background:#f5f5f5;padding:10px;border:1px solid #ddd;">
+./scripts/backup-db.sh ./backups
+</pre>
+<p>&nbsp;</p>
+<p>Status update:</p>
+<pre style="background:#f5f5f5;padding:10px;border:1px solid #ddd;">
+curl -s http://127.0.0.1:8088/admin/update-data/status | jq
+</pre>
+<p>&nbsp;</p>
+<h2>8.2 Erros comuns</h2>
+<p>• token inválido -&gt; `unauthorized`</p>
+<p>• lock ativo -&gt; `update already running`</p>
+<p>• `gog` indisponível -&gt; falha de download</p>
+<p>• erro de porta no smoke -&gt; validar contexto host/container</p>
+<p>&nbsp;</p>
+<h2>8.3 Procedimento de intervenção segura para dev</h2>
+<p>1. Ler `README.md`, `RUNBOOK.md`, `PHASE2_DATA_INTEGRATION.md`.</p>
+<p>2. Criar backup antes de alterações estruturais.</p>
+<p>3. Aplicar alteração em branch dedicado.</p>
+<p>4. Rodar update + DQ + smoke.</p>
+<p>5. Validar páginas 1/2/3 (e 4 se aplicável).</p>
+<p>6. Registrar mudança no runbook/documentação.</p>
+<p>&nbsp;</p>
+<p>---</p>
+<p>&nbsp;</p>
+<h2>9) Mapa técnico de arquivos</h2>
+<p>&nbsp;</p>
+<p>• `main.py`: núcleo de API e lógica analítica</p>
+<p>• `templates/dashboard.html`: template principal</p>
+<p>• `templates/_charts_render.html`: render e binding de eventos</p>
+<p>• `pareto.js`: modal + drilldown</p>
+<p>• `scripts/update_from_drive.sh`: carga de dados</p>
+<p>• `ops/check_data_divergence.py`: DQ</p>
+<p>• `scripts/smoke.sh`: validação funcional</p>
+<p>• `scripts/backup-db.sh`: backup PostgreSQL</p>
+<p>• `docker-compose.yml`: orquestração</p>
+<p>• `.env.example`: configuração base</p>
+<p>• `RUNBOOK.md`: operação diária</p>
+<p>&nbsp;</p>
+<p>---</p>
+<p>&nbsp;</p>
+<h2>10) Recomendações de evolução (próximos passos)</h2>
+<p>&nbsp;</p>
+<p>1. Controle de versão formal (git remoto + PR obrigatório).</p>
+<p>2. Auditoria de update com usuário, horário e hash dos arquivos de entrada.</p>
+<p>3. Observabilidade: logs estruturados e métricas (latência por endpoint).</p>
+<p>4. Testes automatizados de regressão visual/matemática dos indicadores.</p>
+<p>5. Política de acesso para endpoints administrativos (token + IP allowlist ou autenticação robusta).</p>
+<p>6. Governança da Página 4: formalizar regra de negócio e critério de publicação.</p>
+<p>&nbsp;</p>
+<p>---</p>
+<p>&nbsp;</p>
+<h2>11) Resumo executivo para onboarding técnico</h2>
+<p>&nbsp;</p>
+<p>Se um novo dev precisar assumir/intervir:</p>
+<p>• Ambiente: Docker Compose com FastAPI + Postgres.</p>
+<p>• Front-end: Jinja + Plotly + JS custom para Pareto.</p>
+<p>• Dados: 6 bases Excel vindas do Drive, recarga total controlada por script.</p>
+<p>• Qualidade: DQ snapshot + smoke obrigatório.</p>
+<p>• Pontos críticos: cálculo financeiro por tag, consistência de datas, segurança do endpoint de update.</p>
+<p>&nbsp;</p>
+<p>Com este material + `RUNBOOK.md`, o dev consegue diagnosticar, evoluir e operar a aplicação com segurança.</p>
+</body></html>

@@ -1,0 +1,120 @@
+GABARITO DE LEITURA — PÁGINA 5 (PREVISIBILIDADE)
+Projeto: Dashboard Bar Rua Direita / GAM
+Data: 2026-03-17
+
+OBJETIVO
+Este gabarito serve para treinar leitura de cenário com Monte Carlo.
+Use em todos os testes A/B/C para comparar interpretação.
+
+============================================================
+1) CHECKLIST RÁPIDO (ANTES DE CLICAR EM "APLICAR / RODAR SIMULAÇÃO")
+============================================================
+[ ] Horizonte (meses) está correto para a decisão? (2=tático, 3-6=estratégico)
+[ ] Iterações suficientes? (10.000 recomendado)
+[ ] Meta de faturamento preenchida em padrão BR correto (ex.: 360.000,00)
+[ ] Piso de margem coerente com momento do negócio?
+[ ] Filtros de trilha (run_id, lucro min/máx) não estão restringindo sem querer?
+[ ] Entendeu que "Histórico runs — Início/Fim" filtra trilha, não cálculo da simulação?
+
+============================================================
+2) GABARITO EM 6 LINHAS (PREENCHER APÓS CADA RUN)
+============================================================
+Run #:
+Data/Hora:
+Parâmetros: Horizonte=__ | Iterações=__ | Meta=__ | Piso margem=__
+Resultado-chave: Chance meta=__% | Risco margem< piso=__%
+Distribuição: Lucro P50=__ | Faixa P10-P90=__
+Diagnóstico: [ ] Seguro [ ] Intermediário [ ] Agressivo | Ação prioritária: __
+
+============================================================
+3) COMO LER CADA BLOCO DA PÁGINA 5
+============================================================
+
+3.1 Cards
+- Chance de bater meta de faturamento (%): probabilidade de atingir ou superar a meta.
+- Risco de margem abaixo do piso (%): risco de ficar abaixo do limite mínimo de margem.
+- Lucro provável (P50): mediana da distribuição (50% cenários melhores, 50% piores).
+- Faixa lucro (P10–P90): intervalo de risco/oportunidade (caudas da distribuição).
+
+Leitura executiva:
+- Chance de meta baixa + risco de margem alto = cenário pressionado.
+- P50 negativo = tendência central de prejuízo.
+
+3.2 Cenários (Monte Carlo)
+- Pessimista (P10): cenário estressado.
+- Base (P50): cenário mais representativo para gestão.
+- Otimista (P90): cenário favorável.
+
+Leitura executiva:
+- Compare P50 com sua meta e com seu piso.
+- Observe amplitude entre P10 e P90: amplitude alta = incerteza alta.
+
+3.3 Histograma de distribuição de lucro
+- Mostra onde estão concentrados os resultados simulados.
+
+Leitura executiva:
+- Concentração no negativo => risco estrutural.
+- Distribuição equilibrada próxima de zero => cenário sensível a pequenas mudanças.
+
+3.4 Tornado de sensibilidade
+- Ranking do impacto de cada variável no lucro P50.
+
+Leitura executiva:
+- Barras maiores = variáveis que mais movem o resultado.
+- Priorize 1) faturamento 2) gasto variável 3) gasto fixo (ordem usual observada).
+
+3.5 Tabela de sensibilidade
+- Quantifica o impacto em R$ para +10% em cada variável.
+
+Leitura executiva:
+- Use para priorizar planos de ação e metas da equipe.
+
+3.6 Trilha de auditoria
+- Histórico das simulações realizadas (governança e rastreabilidade).
+
+Leitura executiva:
+- Compare run atual com anteriores para ver direção (melhora/piora).
+
+============================================================
+4) INTERPRETAÇÃO POR CENÁRIO DIDÁTICO
+============================================================
+
+Cenário A — Conservador (viabilidade)
+- Referência: Meta menor + piso mais baixo.
+- O que buscar: chance de meta alta e risco de margem baixo/médio.
+- Uso: definir “chão operacional”.
+
+Cenário B — Base (realista)
+- Referência: metas de rotina da gestão.
+- O que buscar: equilíbrio entre ambição e risco.
+- Uso: decisão tática mensal.
+
+Cenário C — Agressivo (desafio)
+- Referência: meta alta + piso de margem mais exigente.
+- O que buscar: distância para viabilização.
+- Uso: identificar "quanto precisa melhorar" em receita/custos.
+
+============================================================
+5) ERROS COMUNS (EVITAR)
+============================================================
+- Digitar meta 360,00 quando queria 360.000,00.
+- Interpretar “Histórico runs — Início/Fim” como janela de cálculo (não é).
+- Concluir por um único número: sempre ler cards + cenários + histograma + tornado.
+- Rodar com filtros run_id/lucro ativos sem perceber (trilha pode parecer "vazia").
+
+============================================================
+6) DECISÃO EM 3 PASSOS
+============================================================
+Passo 1: Defina meta e piso coerentes com momento atual.
+Passo 2: Leia P50 + risco + sensibilidade (o que mais mexe no resultado).
+Passo 3: Transforme em ação:
+- Receita: plano comercial
+- Gasto variável: plano de eficiência
+- Gasto fixo: revisão de estrutura
+
+============================================================
+7) NOTA OPERACIONAL
+============================================================
+- O botão "Aplicar / Rodar simulação" pode ser quase instantâneo, mas há variação por carga/iterações.
+- A UI já exibe indicador de execução (loader) para melhor experiência.
+- Simulação usa histórico do negócio/plano selecionado; filtros de trilha são para governança.

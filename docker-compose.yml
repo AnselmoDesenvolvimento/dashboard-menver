@@ -1,0 +1,42 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-bar_rua_direita}
+      POSTGRES_USER: ${POSTGRES_USER:-brd}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-brd_pass_change}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-brd}:${POSTGRES_PASSWORD:-brd_pass_change}@db:5432/${POSTGRES_DB:-bar_rua_direita}
+      ADMIN_UPDATE_TOKEN: ${ADMIN_UPDATE_TOKEN}
+      ALLOW_UNAUTH_UPDATE: ${ALLOW_UNAUTH_UPDATE:-false}
+      UPDATE_WORKDIR: ${UPDATE_WORKDIR:-/app}
+      UPDATE_COMMAND: ${UPDATE_COMMAND:-./scripts/update_from_drive.sh}
+      UPDATE_TIMEOUT_SEC: ${UPDATE_TIMEOUT_SEC:-1800}
+      UPDATE_LOCK_PATH: ${UPDATE_LOCK_PATH:-/tmp/brd_update.lock}
+      UPDATE_LOG_DIR: ${UPDATE_LOG_DIR:-/tmp}
+      GOG_KEYRING_BACKEND: ${GOG_KEYRING_BACKEND:-file}
+      GOG_KEYRING_PASSWORD: ${GOG_KEYRING_PASSWORD}
+      GOG_ACCOUNT: ${GOG_ACCOUNT:-mauricio.anselmo.menver@gmail.com}
+    ports:
+      - "${APP_PORT:-8088}:8080"
+    volumes:
+      - ./:/app
+      - /usr/local/bin/gog:/usr/local/bin/gog:ro
+      - /root/.config/gogcli:/root/.config/gogcli:ro
+      - /root/.config/rclone:/root/.config/rclone:ro
+
+
+volumes:
+  pgdata:

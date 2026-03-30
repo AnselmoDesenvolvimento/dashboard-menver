@@ -1,0 +1,47 @@
+{# Renderização Plotly com IDs estáveis para permitir eventos de clique #}
+<script>
+  window.__DASH_CTX__ = {
+    business: "{{ business }}",
+    plano: "{{ plano }}",
+    graphs_start: "{{ p2_ctx_start }}",
+    graphs_end: "{{ p2_ctx_end }}"
+  };
+</script>
+
+<div class="triple-charts" style="grid-column: 1 / -1; display:grid; grid-template-columns: repeat(3, 1fr); gap: 14px;">
+  <div class="card">
+    <h2>Gastos variáveis</h2>
+    <div class="plot"><div id="chart_variaveis" style="height:279px; width:100%;"></div></div>
+  </div>
+  <div class="card">
+    <h2>Gastos fixos</h2>
+    <div class="plot"><div id="chart_fixos" style="height:279px; width:100%;"></div></div>
+  </div>
+  <div class="card">
+    <h2>Investimentos</h2>
+    <div class="plot"><div id="chart_invest" style="height:279px; width:100%;"></div></div>
+  </div>
+</div>
+
+<style>
+  @media (max-width: 1100px){
+    .triple-charts{grid-template-columns: 1fr !important;}
+  }
+</style>
+
+<script>
+  (function(){
+    const fixos = JSON.parse({{ fig_fixos_json|tojson }});
+    const variaveis = JSON.parse({{ fig_variaveis_json|tojson }});
+    const invest = JSON.parse({{ fig_invest_json|tojson }});
+
+    Plotly.newPlot('chart_fixos', fixos.data, fixos.layout, {responsive:true});
+    Plotly.newPlot('chart_variaveis', variaveis.data, variaveis.layout, {responsive:true});
+    Plotly.newPlot('chart_invest', invest.data, invest.layout, {responsive:true});
+
+    // Pareto drilldown
+    attachParetoToBarChart('chart_fixos', 'Gastos_Fixos', window.__DASH_CTX__);
+    attachParetoToBarChart('chart_variaveis', 'Gastos_Variaveis', window.__DASH_CTX__);
+    attachParetoToBarChart('chart_invest', 'Investimentos', window.__DASH_CTX__);
+  })();
+</script>
