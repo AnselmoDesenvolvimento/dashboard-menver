@@ -1351,6 +1351,17 @@ def dashboard(
         last = d.replace(day=last_day)
         return first, last
 
+    def rolling_12m_range(ref: Optional[date] = None):
+        ref = ref or date.today()
+        end = ref.replace(day=calendar.monthrange(ref.year, ref.month)[1])
+        y = ref.year
+        m = ref.month - 11
+        while m <= 0:
+            m += 12
+            y -= 1
+        start = date(y, m, 1)
+        return start, end
+
     # Página 1: resolve cards period
     if p1_cards_preset in ("current", "previous"):
         today = date.today()
@@ -1371,9 +1382,13 @@ def dashboard(
     # resolve períodos por página
     p1_start_d = _parse_date(p1_start)
     p1_end_d = _parse_date(p1_end)
+    if not p1_start_d and not p1_end_d:
+        p1_start_d, p1_end_d = rolling_12m_range()
     # Página 2: resolve charts period
     p2_start_d = _parse_date(p2_charts_start)
     p2_end_d = _parse_date(p2_charts_end)
+    if not p2_start_d and not p2_end_d:
+        p2_start_d, p2_end_d = rolling_12m_range()
 
     # Página 2: resolve velocímetros period
     if p2_vel_preset in ("current", "previous"):
@@ -1393,8 +1408,12 @@ def dashboard(
         p2v_end_d = _parse_date(p2_vel_end)
     p3_start_d = _parse_date(p3_start)
     p3_end_d = _parse_date(p3_end)
+    if not p3_start_d and not p3_end_d:
+        p3_start_d, p3_end_d = rolling_12m_range()
     p4_start_d = _parse_date(p4_start)
     p4_end_d = _parse_date(p4_end)
+    if not p4_start_d and not p4_end_d:
+        p4_start_d, p4_end_d = rolling_12m_range()
 
     pagamentos_table, prov_table, comp_table = _tables(business)
 
@@ -2055,20 +2074,20 @@ def dashboard(
             "p1_cards_start": p1_cards_start or (p1c_start.isoformat() if p1c_start else ""),
             "p1_cards_end": p1_cards_end or (p1c_end.isoformat() if p1c_end else ""),
             "p1_cards_preset": p1_cards_preset or "",
-            "p1_start": p1_start or "",
-            "p1_end": p1_end or "",
+            "p1_start": p1_start or (p1_start_d.isoformat() if p1_start_d else ""),
+            "p1_end": p1_end or (p1_end_d.isoformat() if p1_end_d else ""),
             # Página 2
-            "p2_charts_start": p2_charts_start or "",
-            "p2_charts_end": p2_charts_end or "",
+            "p2_charts_start": p2_charts_start or (p2_start_d.isoformat() if p2_start_d else ""),
+            "p2_charts_end": p2_charts_end or (p2_end_d.isoformat() if p2_end_d else ""),
             "p2_vel_start": p2_vel_start or (p2v_start_d.isoformat() if p2v_start_d else ""),
             "p2_vel_end": p2_vel_end or (p2v_end_d.isoformat() if p2v_end_d else ""),
             "p2_vel_preset": p2_vel_preset or "",
             # Página 3
-            "p3_start": p3_start or "",
-            "p3_end": p3_end or "",
+            "p3_start": p3_start or (p3_start_d.isoformat() if p3_start_d else ""),
+            "p3_end": p3_end or (p3_end_d.isoformat() if p3_end_d else ""),
             "p3_pe_mode": p3_pe_mode or 'total',
-            "p4_start": p4_start or "",
-            "p4_end": p4_end or "",
+            "p4_start": p4_start or (p4_start_d.isoformat() if p4_start_d else ""),
+            "p4_end": p4_end or (p4_end_d.isoformat() if p4_end_d else ""),
             "planos": planos,
             "cards": [
                 ("Receita de vendas total", _format_br(receita_vendas)),

@@ -6,31 +6,12 @@ BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 ENV_FILE="/root/.config/gogcli/gog.env"
 if [ -f "$ENV_FILE" ]; then
-set -a
-. "$ENV_FILE"
-set +a
-fi
-
-ACCOUNT="${GOG_ACCOUNT:-$ACCOUNT}"
-
-+ENV_FILE="/root/.config/gogcli/gog.env"
-+if [ -f "$ENV_FILE" ]; then
-+ set -a
-+ . "$ENV_FILE"
-+ set +a
-+fi
-+
-+ACCOUNT="${GOG_ACCOUNT:-$ACCOUNT}"
-*** End Patch
-PATCH
-
-
-ENV_FILE="/root/.config/gogcli/gog.env"
-if [ -f "$ENV_FILE" ]; then
   set -a
   . "$ENV_FILE"
   set +a
 fi
+
+ACCOUNT="${GOG_ACCOUNT:-$ACCOUNT}"
 
 
 TMP_DIR="$BASE_DIR/tmp_update"
