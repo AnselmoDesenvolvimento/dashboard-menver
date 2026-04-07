@@ -20,6 +20,6 @@ exit 1
 gog auth list --plain | grep -q "$ACCOUNT" || fail "Conta $ACCOUNT não cadastrada no gog"
 gog auth list --plain | grep "$ACCOUNT" | grep -q 'drive,sheets' || fail "Conta $ACCOUNT sem escopos drive/sheets"
 rclone --config "$RCLONE_CONFIG" ls google-james: --max-depth 1 >/dev/null || fail "rclone não conseguiu listar google-james:"
-rclone --config "$RCLONE_CONFIG" ls google-james: --max-depth 1 --files-only >/dev/null || fail "rclone não conseguiu listar google-james:"
+rclone --config "$RCLONE_CONFIG" lsf google-james: >/dev/null || fail "rclone não conseguiu listar google-james:"
 
 echo "[$LOG_TS] OK: credenciais do Drive válidas"

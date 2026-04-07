@@ -722,10 +722,129 @@ def _ensure_forecast_tables():
           samples INTEGER NOT NULL
         )
         """,
+        """
+        CREATE TABLE IF NOT EXISTS budget_targets (
+          id BIGSERIAL PRIMARY KEY,
+          business TEXT NOT NULL,
+          plano TEXT,
+          forecast_revenue DOUBLE PRECISION,
+          meta_variaveis_pct DOUBLE PRECISION NOT NULL DEFAULT 48.0,
+          meta_fixos_pct DOUBLE PRECISION NOT NULL DEFAULT 33.0,
+          meta_invest_pct DOUBLE PRECISION NOT NULL DEFAULT 12.0,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+        """,
     ]
     with engine.begin() as conn:
         for q in ddl:
             conn.execute(text(q))
+
+
+def _default_forecast_revenue_from_history(pagamentos_table: str, plano: Optional[str]) -> Optional[float]:
+    x_r, r = _monthly_series(pagamentos_table, 'Receitas', None, None, plano)
+    x_no, no = _monthly_series(pagamentos_table, 'Receita_Nao_Operacional', None, None, plano)
+    r_map = {k: float(v or 0.0) for k, v in zip(x_r, r)}
+    no_map = {k: float(v or 0.0) for k, v in zip(x_no, no)}
+    months = sorted(set(list(r_map.keys()) + list(no_map.keys())))
+    if not months:
+        return None
+    totals = [(r_map.get(m, 0.0) + no_map.get(m, 0.0)) for m in months[-2:]]
+    totals = [float(v or 0.0) for v in totals if v is not None]
+    if not totals:
+        return None
+    return statistics.fmean(totals)
+
+
+def _get_budget_target(business: str, plano: Optional[str], pagamentos_table: str) -> dict:
+    _ensure_forecast_tables()
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                """
+                SELECT forecast_revenue, meta_variaveis_pct, meta_fixos_pct, meta_invest_pct
+                FROM budget_targets
+                WHERE business = :business AND COALESCE(plano,'__ALL__') = COALESCE(:plano,'__ALL__')
+                ORDER BY id DESC
+                LIMIT 1
+                """
+            ),
+            {"business": business, "plano": plano},
+        ).mappings().first()
+    if row:
+        return {
+            "forecast_revenue": row.get('forecast_revenue'),
+            "meta_variaveis_pct": float(row.get('meta_variaveis_pct') or 48.0),
+            "meta_fixos_pct": float(row.get('meta_fixos_pct') or 33.0),
+            "meta_invest_pct": float(row.get('meta_invest_pct') or 12.0),
+        }
+    return {
+        "forecast_revenue": _default_forecast_revenue_from_history(pagamentos_table, plano),
+        "meta_variaveis_pct": 48.0,
+        "meta_fixos_pct": 33.0,
+        "meta_invest_pct": 12.0,
+    }
+
+
+def _save_budget_target(
+    business: str,
+    plano: Optional[str],
+    forecast_revenue: Optional[float],
+    meta_variaveis_pct: float,
+    meta_fixos_pct: float,
+    meta_invest_pct: float,
+):
+    _ensure_forecast_tables()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO budget_targets (business, plano, forecast_revenue, meta_variaveis_pct, meta_fixos_pct, meta_invest_pct, updated_at)
+                VALUES (:business, :plano, :forecast_revenue, :meta_variaveis_pct, :meta_fixos_pct, :meta_invest_pct, now())
+                """
+            ),
+            {
+                "business": business,
+                "plano": plano,
+                "forecast_revenue": forecast_revenue,
+                "meta_variaveis_pct": meta_variaveis_pct,
+                "meta_fixos_pct": meta_fixos_pct,
+                "meta_invest_pct": meta_invest_pct,
+            },
+        )
+
+
+def _macro_account_distribution(table: str, tag: str, date_col: str, plano: Optional[str], start: Optional[date], end: Optional[date]):
+    where = [f"{date_col} IS NOT NULL", "tag = :tag"]
+    params = {"tag": tag}
+    if start:
+        where.append(f"{date_col} >= :start")
+        params["start"] = start
+    if end:
+        where.append(f"{date_col} <= :end")
+        params["end"] = end
+    if plano and plano != '__ALL__':
+        where.append("plano_contas = :plano")
+        params["plano"] = plano
+
+    sql = f"""
+        SELECT COALESCE(NULLIF(plano_contas,''),'(Sem plano)') AS conta,
+               SUM(ABS(COALESCE(valor,0))) AS total
+        FROM {table}
+        WHERE {' AND '.join(where)}
+        GROUP BY 1
+        HAVING SUM(ABS(COALESCE(valor,0))) > 0
+        ORDER BY total DESC, conta ASC
+    """
+    with engine.connect() as conn:
+        rows = conn.execute(text(sql), params).mappings().all()
+    total = sum(float(r['total'] or 0.0) for r in rows)
+    out = []
+    for r in rows:
+        val = float(r['total'] or 0.0)
+        share = (val / total) if total else 0.0
+        out.append({"conta": r['conta'], "realizado": val, "share": share})
+    return out, total
 
 
 def _persist_forecast_run(
@@ -1301,9 +1420,36 @@ def forecast_summary(
     return JSONResponse({"ok": True, "run_id": run_id, "result": out})
 
 
+@app.get("/v2-test", response_class=HTMLResponse)
+def dashboard_v2_test(
+    request: Request,
+    business: str = "brd",
+    plano: Optional[str] = "__ALL__",
+    page: str = "1",
+    p5_forecast_revenue: Optional[str] = None,
+    p5_meta_variaveis_pct: Optional[str] = None,
+    p5_meta_fixos_pct: Optional[str] = None,
+    p5_meta_invest_pct: Optional[str] = None,
+    p5_save: Optional[str] = None,
+):
+    return dashboard(
+        request,
+        template_name="dashboard_v2.html",
+        business=business,
+        plano=plano,
+        page=page,
+        p5_forecast_revenue=p5_forecast_revenue,
+        p5_meta_variaveis_pct=p5_meta_variaveis_pct,
+        p5_meta_fixos_pct=p5_meta_fixos_pct,
+        p5_meta_invest_pct=p5_meta_invest_pct,
+        p5_save=p5_save,
+    )
+
+
 @app.get("/", response_class=HTMLResponse)
 def dashboard(
     request: Request,
+    template_name: str = "dashboard.html",
     business: str = "brd",
     plano: Optional[str] = "__ALL__",
     page: str = "1",
@@ -1326,23 +1472,29 @@ def dashboard(
     # Página 4 (Endividamento)
     p4_start: Optional[str] = None,
     p4_end: Optional[str] = None,
-    # Página 5 (Previsibilidade)
-    p5_horizon: int = 3,
-    p5_iterations: int = 10000,
-    p5_target_revenue: Optional[str] = None,
-    p5_margin_floor: Optional[str] = None,
-    p5_runs_start: Optional[str] = None,
-    p5_runs_end: Optional[str] = None,
-    p5_runs_limit: int = 10,
-    p5_paths_lines: int = 10,
-    p5_run_id: Optional[str] = None,
-    p5_profit_min: Optional[str] = None,
-    p5_profit_max: Optional[str] = None,
-    p5_execute: Optional[str] = None,
+    # Página 5 (Metas)
+    p5_forecast_revenue: Optional[str] = None,
+    p5_meta_variaveis_pct: Optional[str] = None,
+    p5_meta_fixos_pct: Optional[str] = None,
+    p5_meta_invest_pct: Optional[str] = None,
+    p5_save: Optional[str] = None,
+    # Página 6 (Previsibilidade)
+    p6_horizon: int = 3,
+    p6_iterations: int = 10000,
+    p6_target_revenue: Optional[str] = None,
+    p6_margin_floor: Optional[str] = None,
+    p6_runs_start: Optional[str] = None,
+    p6_runs_end: Optional[str] = None,
+    p6_runs_limit: int = 10,
+    p6_paths_lines: int = 10,
+    p6_run_id: Optional[str] = None,
+    p6_profit_min: Optional[str] = None,
+    p6_profit_max: Optional[str] = None,
+    p6_execute: Optional[str] = None,
 ):
     import calendar
 
-    if page not in ('1', '2', '3', '4', '5'):
+    if page not in ('1', '2', '3', '4', '5', '6'):
         page = '1'
 
     def month_range(d: date):
@@ -1418,6 +1570,36 @@ def dashboard(
     pagamentos_table, prov_table, comp_table = _tables(business)
 
     planos = _get_planos(pagamentos_table)
+
+    budget_target = _get_budget_target(business, plano, pagamentos_table)
+    p5_forecast_revenue_v = _parse_optional_float(p5_forecast_revenue)
+    p5_meta_variaveis_pct_v = _parse_optional_float(p5_meta_variaveis_pct)
+    p5_meta_fixos_pct_v = _parse_optional_float(p5_meta_fixos_pct)
+    p5_meta_invest_pct_v = _parse_optional_float(p5_meta_invest_pct)
+
+    if p5_forecast_revenue_v is None:
+        p5_forecast_revenue_v = budget_target.get('forecast_revenue')
+    if p5_meta_variaveis_pct_v is None:
+        p5_meta_variaveis_pct_v = float(budget_target.get('meta_variaveis_pct') or 48.0)
+    if p5_meta_fixos_pct_v is None:
+        p5_meta_fixos_pct_v = float(budget_target.get('meta_fixos_pct') or 33.0)
+    if p5_meta_invest_pct_v is None:
+        p5_meta_invest_pct_v = float(budget_target.get('meta_invest_pct') or 12.0)
+
+    if (p5_save or '').strip() == '1':
+        _save_budget_target(
+            business,
+            plano,
+            p5_forecast_revenue_v,
+            p5_meta_variaveis_pct_v,
+            p5_meta_fixos_pct_v,
+            p5_meta_invest_pct_v,
+        )
+        budget_target = _get_budget_target(business, plano, pagamentos_table)
+        p5_forecast_revenue_v = budget_target.get('forecast_revenue')
+        p5_meta_variaveis_pct_v = float(budget_target.get('meta_variaveis_pct') or 48.0)
+        p5_meta_fixos_pct_v = float(budget_target.get('meta_fixos_pct') or 33.0)
+        p5_meta_invest_pct_v = float(budget_target.get('meta_invest_pct') or 12.0)
 
     # KPI cards (Página 1)
     receita_vendas = _total(pagamentos_table, 'Receitas', p1c_start, p1c_end, plano)
@@ -1660,9 +1842,9 @@ def dashboard(
         )
         return fig
 
-    fig_gauge_fixo = gauge_fig(pct_fixo, 33.0, '(%) Gastos Fixos por Faturamento')
-    fig_gauge_var = gauge_fig(pct_var, 48.0, '(%) Gastos Variáveis por Faturamento')
-    fig_gauge_inv = gauge_fig(pct_inv, 12.0, '(%) Investimentos por Faturamento')
+    fig_gauge_fixo = gauge_fig(pct_fixo, p5_meta_fixos_pct_v, '(%) Gastos Fixos por Faturamento')
+    fig_gauge_var = gauge_fig(pct_var, p5_meta_variaveis_pct_v, '(%) Gastos Variáveis por Faturamento')
+    fig_gauge_inv = gauge_fig(pct_inv, p5_meta_invest_pct_v, '(%) Investimentos por Faturamento')
     fig_resultado.update_layout(
         title='Resultado (Receita total − Gastos totais) — por mês',
         template='plotly_white',
@@ -1874,54 +2056,54 @@ def dashboard(
     fig_rent.update_layout(title='Rentabilidade — por mês (%)', template='plotly_white', separators='.,', margin=dict(l=30, r=20, t=60, b=40), height=_h(340))
     fig_rent.update_yaxes(tickformat=",.2f", ticksuffix='%')
 
-    p5_horizon = max(1, min(12, int(p5_horizon or 3)))
-    p5_iterations = max(1000, min(50000, int(p5_iterations or 10000)))
-    p5_margin_floor_v = _parse_optional_float(p5_margin_floor)
-    if p5_margin_floor_v is None:
-        p5_margin_floor_v = 12.0
-    p5_target_revenue_v = _parse_optional_float(p5_target_revenue)
-    if p5_target_revenue_v is None:
-        p5_target_revenue_v = 0.0
+    p6_horizon = max(1, min(12, int(p6_horizon or 3)))
+    p6_iterations = max(1000, min(50000, int(p6_iterations or 10000)))
+    p6_margin_floor_v = _parse_optional_float(p6_margin_floor)
+    if p6_margin_floor_v is None:
+        p6_margin_floor_v = 12.0
+    p6_target_revenue_v = _parse_optional_float(p6_target_revenue)
+    if p6_target_revenue_v is None:
+        p6_target_revenue_v = 0.0
 
-    p5_paths_lines = int(p5_paths_lines or 10)
-    if p5_paths_lines not in (10, 20, 50):
-        p5_paths_lines = 10
+    p6_paths_lines = int(p6_paths_lines or 10)
+    if p6_paths_lines not in (10, 20, 50):
+        p6_paths_lines = 10
 
     forecast = _monte_carlo_forecast(
         pagamentos_table,
         plano,
-        horizon_months=p5_horizon,
-        iterations=p5_iterations,
-        paths_lines=p5_paths_lines,
+        horizon_months=p6_horizon,
+        iterations=p6_iterations,
+        paths_lines=p6_paths_lines,
     )
     forecast_error = ""
     forecast_cards = []
     forecast_scenarios = []
     forecast_sensitivity = []
     forecast_compare = None
-    p5_runs_start_d = _parse_date(p5_runs_start)
-    p5_runs_end_d = _parse_date(p5_runs_end)
-    p5_runs_limit = int(p5_runs_limit or 10)
-    if p5_runs_limit not in (10, 20, 50):
-        p5_runs_limit = 10
+    p6_runs_start_d = _parse_date(p6_runs_start)
+    p6_runs_end_d = _parse_date(p6_runs_end)
+    p6_runs_limit = int(p6_runs_limit or 10)
+    if p6_runs_limit not in (10, 20, 50):
+        p6_runs_limit = 10
 
     forecast_reliability = _backtest_reliability(pagamentos_table, plano)
     forecast_review_latest = _get_latest_backtest_review(business, plano)
     if forecast_review_latest:
         forecast_review_latest['created_at_br'] = _format_dt_br(forecast_review_latest.get('created_at'))
-    p5_run_id_v = _parse_optional_int(p5_run_id)
-    p5_profit_min_v = _parse_optional_float(p5_profit_min)
-    p5_profit_max_v = _parse_optional_float(p5_profit_max)
+    p6_run_id_v = _parse_optional_int(p6_run_id)
+    p6_profit_min_v = _parse_optional_float(p6_profit_min)
+    p6_profit_max_v = _parse_optional_float(p6_profit_max)
 
     forecast_runs_recent = _get_recent_runs(
         business,
         plano,
-        limit=p5_runs_limit,
-        start=p5_runs_start_d,
-        end=p5_runs_end_d,
-        run_id=p5_run_id_v,
-        profit_min=p5_profit_min_v,
-        profit_max=p5_profit_max_v,
+        limit=p6_runs_limit,
+        start=p6_runs_start_d,
+        end=p6_runs_end_d,
+        run_id=p6_run_id_v,
+        profit_min=p6_profit_min_v,
+        profit_max=p6_profit_max_v,
     )
     for row in forecast_runs_recent:
         row['created_at_br'] = _format_dt_br(row.get('created_at'))
@@ -1932,11 +2114,11 @@ def dashboard(
     if forecast:
         revs = forecast['series']['revenues']
         margins = forecast['series']['margins']
-        if p5_target_revenue_v <= 0:
-            p5_target_revenue_v = forecast['revenue']['p50']
+        if p6_target_revenue_v <= 0:
+            p6_target_revenue_v = forecast['revenue']['p50']
 
-        prob_rev = (sum(1 for v in revs if v >= p5_target_revenue_v) / len(revs)) * 100 if revs else 0.0
-        prob_margin_floor = (sum(1 for v in margins if v < p5_margin_floor_v) / len(margins)) * 100 if margins else 0.0
+        prob_rev = (sum(1 for v in revs if v >= p6_target_revenue_v) / len(revs)) * 100 if revs else 0.0
+        prob_margin_floor = (sum(1 for v in margins if v < p6_margin_floor_v) / len(margins)) * 100 if margins else 0.0
 
         forecast_cards = [
             ("Chance de bater meta de faturamento", f"{prob_rev:.1f}%"),
@@ -1950,9 +2132,9 @@ def dashboard(
             ("Base (P50)", forecast['revenue']['p50'], forecast['profit']['p50'], forecast['margin']['p50']),
             ("Otimista (P90)", forecast['revenue']['p90'], forecast['profit']['p90'], forecast['margin']['p90']),
         ]
-        forecast_sensitivity = _build_sensitivity(forecast.get('assumptions', {}), p5_horizon)
+        forecast_sensitivity = _build_sensitivity(forecast.get('assumptions', {}), p6_horizon)
 
-        if (p5_execute or '').strip() == '1':
+        if (p6_execute or '').strip() == '1':
             prev = _get_previous_run_snapshot(business, plano)
             if prev:
                 forecast_compare = {
@@ -1966,10 +2148,10 @@ def dashboard(
             _persist_forecast_run(
                 business=business,
                 plano=plano,
-                horizon=p5_horizon,
-                iterations=p5_iterations,
-                target_revenue=p5_target_revenue_v,
-                margin_floor=p5_margin_floor_v,
+                horizon=p6_horizon,
+                iterations=p6_iterations,
+                target_revenue=p6_target_revenue_v,
+                margin_floor=p6_margin_floor_v,
                 payload={
                     "revenue": forecast.get('revenue', {}),
                     "profit": forecast.get('profit', {}),
@@ -2052,18 +2234,18 @@ def dashboard(
     forecast_runs_recent = _get_recent_runs(
         business,
         plano,
-        limit=p5_runs_limit,
-        start=p5_runs_start_d,
-        end=p5_runs_end_d,
-        run_id=p5_run_id_v,
-        profit_min=p5_profit_min_v,
-        profit_max=p5_profit_max_v,
+        limit=p6_runs_limit,
+        start=p6_runs_start_d,
+        end=p6_runs_end_d,
+        run_id=p6_run_id_v,
+        profit_min=p6_profit_min_v,
+        profit_max=p6_profit_max_v,
     )
     for row in forecast_runs_recent:
         row['created_at_br'] = _format_dt_br(row.get('created_at'))
 
     return templates.TemplateResponse(
-        "dashboard.html",
+        template_name,
         {
             "request": request,
             "business": business,
@@ -2124,17 +2306,29 @@ def dashboard(
             "mc_media_comp": _format_br(mc_media_comp),
             "mc_media_pgto": _format_br(mc_media_pgto),
             "mc_media_venc": _format_br(mc_media_venc),
-            "p5_horizon": p5_horizon,
-            "p5_iterations": p5_iterations,
-            "p5_target_revenue": _format_br(p5_target_revenue_v),
-            "p5_margin_floor": _format_br(p5_margin_floor_v),
-            "p5_runs_start": p5_runs_start or "",
-            "p5_runs_end": p5_runs_end or "",
-            "p5_runs_limit": p5_runs_limit,
-            "p5_paths_lines": p5_paths_lines,
-            "p5_run_id": p5_run_id or "",
-            "p5_profit_min": ("" if p5_profit_min_v is None else _format_br(p5_profit_min_v)),
-            "p5_profit_max": ("" if p5_profit_max_v is None else _format_br(p5_profit_max_v)),
+            "p5_forecast_revenue": ("" if p5_forecast_revenue_v is None else _format_br(p5_forecast_revenue_v)),
+            "p5_meta_variaveis_pct": _format_br(p5_meta_variaveis_pct_v),
+            "p5_meta_fixos_pct": _format_br(p5_meta_fixos_pct_v),
+            "p5_meta_invest_pct": _format_br(p5_meta_invest_pct_v),
+            "p5_macro_rows": [
+                {"grupo": "Gastos Variáveis", "pct": p5_meta_variaveis_pct_v, "valor": (float(p5_forecast_revenue_v or 0.0) * p5_meta_variaveis_pct_v / 100.0)},
+                {"grupo": "Gastos Fixos", "pct": p5_meta_fixos_pct_v, "valor": (float(p5_forecast_revenue_v or 0.0) * p5_meta_fixos_pct_v / 100.0)},
+                {"grupo": "Investimentos", "pct": p5_meta_invest_pct_v, "valor": (float(p5_forecast_revenue_v or 0.0) * p5_meta_invest_pct_v / 100.0)},
+            ],
+            "p5_contas_variaveis": [dict(x, meta_valor=(float(p5_forecast_revenue_v or 0.0) * p5_meta_variaveis_pct_v / 100.0) * x['share']) for x in _macro_account_distribution(pagamentos_table, 'Gastos_Variaveis', 'pgto_date', plano, p2_start_d, p2_end_d)[0]],
+            "p5_contas_fixos": [dict(x, meta_valor=(float(p5_forecast_revenue_v or 0.0) * p5_meta_fixos_pct_v / 100.0) * x['share']) for x in _macro_account_distribution(pagamentos_table, 'Gastos_Fixos', 'pgto_date', plano, p2_start_d, p2_end_d)[0]],
+            "p5_contas_invest": [dict(x, meta_valor=(float(p5_forecast_revenue_v or 0.0) * p5_meta_invest_pct_v / 100.0) * x['share']) for x in _macro_account_distribution(pagamentos_table, 'Investimentos', 'pgto_date', plano, p2_start_d, p2_end_d)[0]],
+            "p6_horizon": p6_horizon,
+            "p6_iterations": p6_iterations,
+            "p6_target_revenue": _format_br(p6_target_revenue_v),
+            "p6_margin_floor": _format_br(p6_margin_floor_v),
+            "p6_runs_start": p6_runs_start or "",
+            "p6_runs_end": p6_runs_end or "",
+            "p6_runs_limit": p6_runs_limit,
+            "p6_paths_lines": p6_paths_lines,
+            "p6_run_id": p6_run_id or "",
+            "p6_profit_min": ("" if p6_profit_min_v is None else _format_br(p6_profit_min_v)),
+            "p6_profit_max": ("" if p6_profit_max_v is None else _format_br(p6_profit_max_v)),
             "forecast_error": forecast_error,
             "forecast_cards": forecast_cards,
             "forecast_scenarios": forecast_scenarios,
