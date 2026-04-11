@@ -847,6 +847,110 @@ def _macro_account_distribution(table: str, tag: str, date_col: str, plano: Opti
     return out, total
 
 
+def _account_totals_by_account(
+    table: str,
+    tag: str,
+    date_col: str,
+    plano: Optional[str],
+    start: Optional[date],
+    end: Optional[date],
+    *,
+    status: Optional[str] = None,
+):
+    where = [f"{date_col} IS NOT NULL", "tag = :tag"]
+    params = {"tag": tag}
+    if start:
+        where.append(f"{date_col} >= :start")
+        params["start"] = start
+    if end:
+        where.append(f"{date_col} <= :end")
+        params["end"] = end
+    if plano and plano != '__ALL__':
+        where.append("plano_contas = :plano")
+        params["plano"] = plano
+    if status is not None:
+        where.append("status = :status")
+        params["status"] = status
+
+    sql = f"""
+        SELECT COALESCE(NULLIF(plano_contas,''),'(Sem plano)') AS conta,
+               SUM(ABS(COALESCE(valor,0))) AS total
+        FROM {table}
+        WHERE {' AND '.join(where)}
+        GROUP BY 1
+        HAVING SUM(ABS(COALESCE(valor,0))) > 0
+        ORDER BY total DESC, conta ASC
+    """
+    with engine.connect() as conn:
+        rows = conn.execute(text(sql), params).mappings().all()
+    return {str(r["conta"]): float(r["total"] or 0.0) for r in rows}
+
+
+def _build_budget_account_rows(
+    pagamentos_table: str,
+    prov_table: str,
+    tag: str,
+    plano: Optional[str],
+    start: Optional[date],
+    end: Optional[date],
+    meta_total: float,
+):
+    realizado_rows, _ = _macro_account_distribution(
+        pagamentos_table,
+        tag,
+        'pgto_date',
+        plano,
+        start,
+        end,
+    )
+    provisionado_map = _account_totals_by_account(
+        prov_table,
+        tag,
+        'venc_date',
+        plano,
+        start,
+        end,
+        status='Provisionado',
+    )
+
+    rows = []
+    seen = set()
+    for item in realizado_rows:
+        conta = item["conta"]
+        realizado_pago = float(item["realizado"] or 0.0)
+        provisionado = float(provisionado_map.get(conta, 0.0) or 0.0)
+        rows.append(
+            {
+                **item,
+                "meta_valor": float(meta_total or 0.0) * float(item["share"] or 0.0),
+                "realizado_pago": realizado_pago,
+                "provisionado": provisionado,
+                "pago_mais_prov": realizado_pago + provisionado,
+            }
+        )
+        seen.add(conta)
+
+    # Contas apenas provisionadas ficam visíveis na tabela, mas sem alterar a participação/meta do realizado.
+    extra_rows = []
+    for conta, provisionado in provisionado_map.items():
+        if conta in seen:
+            continue
+        extra_rows.append(
+            {
+                "conta": conta,
+                "realizado": 0.0,
+                "share": 0.0,
+                "meta_valor": 0.0,
+                "realizado_pago": 0.0,
+                "provisionado": provisionado,
+                "pago_mais_prov": provisionado,
+            }
+        )
+    extra_rows.sort(key=lambda row: (-float(row["provisionado"] or 0.0), row["conta"]))
+    rows.extend(extra_rows)
+    return rows
+
+
 def _persist_forecast_run(
     business: str,
     plano: Optional[str],
@@ -1567,6 +1671,8 @@ def dashboard(
     if not p4_start_d and not p4_end_d:
         p4_start_d, p4_end_d = rolling_12m_range()
 
+    current_month_start, current_month_end = month_range(_now_sp().date())
+
     pagamentos_table, prov_table, comp_table = _tables(business)
 
     planos = _get_planos(pagamentos_table)
@@ -2046,15 +2152,59 @@ def dashboard(
         lucr.append((resultado / receita) * 100 if receita else 0.0)
         rent.append((resultado / gastos_tot) * 100 if gastos_tot else 0.0)
 
-    fig_lucr = go.Figure(data=[go.Scatter(x=months, y=lucr, mode='lines+markers+text', text=[round(v, 2) for v in lucr], textposition='top center')])
-    fig_lucr.update_traces(texttemplate='%{text:,.2f}%', textfont=dict(size=12, color='#111'))
-    fig_lucr.update_layout(title='Lucratividade — por mês (%)', template='plotly_white', separators='.,', margin=dict(l=30, r=20, t=60, b=40), height=_h(340))
-    fig_lucr.update_yaxes(tickformat=",.2f", ticksuffix='%')
+    lucr_textpos = ['top center' if v >= 0 else 'bottom center' for v in lucr]
+    rent_textpos = ['top center' if v >= 0 else 'bottom center' for v in rent]
 
-    fig_rent = go.Figure(data=[go.Scatter(x=months, y=rent, mode='lines+markers+text', text=[round(v, 2) for v in rent], textposition='top center')])
+    def _pct_axis_range(values: list[float]) -> list[float]:
+        if not values:
+            return [-1, 1]
+        vmin = min(values)
+        vmax = max(values)
+        span = max(vmax - vmin, 8.0)
+        pad = max(span * 0.14, 3.5)
+        return [vmin - pad, vmax + pad]
+
+    fig_lucr = go.Figure(data=[go.Scatter(
+        x=months,
+        y=lucr,
+        mode='lines+markers+text',
+        text=[round(v, 2) for v in lucr],
+        textposition=lucr_textpos,
+        cliponaxis=False,
+    )])
+    fig_lucr.update_traces(texttemplate='%{text:,.2f}%', textfont=dict(size=12, color='#111'))
+    fig_lucr.update_layout(
+        title='Lucratividade — por mês (%)',
+        template='plotly_white',
+        separators='.,',
+        margin=dict(l=34, r=24, t=78, b=58),
+        height=_h(320),
+        yaxis=dict(range=_pct_axis_range(lucr)),
+    )
+    fig_lucr.update_yaxes(tickformat=",.2f", ticksuffix='%', automargin=True)
+    fig_lucr.update_xaxes(automargin=True)
+    _apply_month_ticks(fig_lucr, months)
+
+    fig_rent = go.Figure(data=[go.Scatter(
+        x=months,
+        y=rent,
+        mode='lines+markers+text',
+        text=[round(v, 2) for v in rent],
+        textposition=rent_textpos,
+        cliponaxis=False,
+    )])
     fig_rent.update_traces(texttemplate='%{text:,.2f}%', textfont=dict(size=12, color='#111'))
-    fig_rent.update_layout(title='Rentabilidade — por mês (%)', template='plotly_white', separators='.,', margin=dict(l=30, r=20, t=60, b=40), height=_h(340))
-    fig_rent.update_yaxes(tickformat=",.2f", ticksuffix='%')
+    fig_rent.update_layout(
+        title='Rentabilidade — por mês (%)',
+        template='plotly_white',
+        separators='.,',
+        margin=dict(l=34, r=24, t=78, b=58),
+        height=_h(320),
+        yaxis=dict(range=_pct_axis_range(rent)),
+    )
+    fig_rent.update_yaxes(tickformat=",.2f", ticksuffix='%', automargin=True)
+    fig_rent.update_xaxes(automargin=True)
+    _apply_month_ticks(fig_rent, months)
 
     p6_horizon = max(1, min(12, int(p6_horizon or 3)))
     p6_iterations = max(1000, min(50000, int(p6_iterations or 10000)))
@@ -2315,9 +2465,33 @@ def dashboard(
                 {"grupo": "Gastos Fixos", "pct": p5_meta_fixos_pct_v, "valor": (float(p5_forecast_revenue_v or 0.0) * p5_meta_fixos_pct_v / 100.0)},
                 {"grupo": "Investimentos", "pct": p5_meta_invest_pct_v, "valor": (float(p5_forecast_revenue_v or 0.0) * p5_meta_invest_pct_v / 100.0)},
             ],
-            "p5_contas_variaveis": [dict(x, meta_valor=(float(p5_forecast_revenue_v or 0.0) * p5_meta_variaveis_pct_v / 100.0) * x['share']) for x in _macro_account_distribution(pagamentos_table, 'Gastos_Variaveis', 'pgto_date', plano, p2_start_d, p2_end_d)[0]],
-            "p5_contas_fixos": [dict(x, meta_valor=(float(p5_forecast_revenue_v or 0.0) * p5_meta_fixos_pct_v / 100.0) * x['share']) for x in _macro_account_distribution(pagamentos_table, 'Gastos_Fixos', 'pgto_date', plano, p2_start_d, p2_end_d)[0]],
-            "p5_contas_invest": [dict(x, meta_valor=(float(p5_forecast_revenue_v or 0.0) * p5_meta_invest_pct_v / 100.0) * x['share']) for x in _macro_account_distribution(pagamentos_table, 'Investimentos', 'pgto_date', plano, p2_start_d, p2_end_d)[0]],
+            "p5_contas_variaveis": _build_budget_account_rows(
+                pagamentos_table,
+                prov_table,
+                'Gastos_Variaveis',
+                plano,
+                current_month_start,
+                current_month_end,
+                float(p5_forecast_revenue_v or 0.0) * p5_meta_variaveis_pct_v / 100.0,
+            ),
+            "p5_contas_fixos": _build_budget_account_rows(
+                pagamentos_table,
+                prov_table,
+                'Gastos_Fixos',
+                plano,
+                current_month_start,
+                current_month_end,
+                float(p5_forecast_revenue_v or 0.0) * p5_meta_fixos_pct_v / 100.0,
+            ),
+            "p5_contas_invest": _build_budget_account_rows(
+                pagamentos_table,
+                prov_table,
+                'Investimentos',
+                plano,
+                current_month_start,
+                current_month_end,
+                float(p5_forecast_revenue_v or 0.0) * p5_meta_invest_pct_v / 100.0,
+            ),
             "p6_horizon": p6_horizon,
             "p6_iterations": p6_iterations,
             "p6_target_revenue": _format_br(p6_target_revenue_v),
