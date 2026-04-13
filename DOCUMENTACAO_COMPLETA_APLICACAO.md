@@ -1,6 +1,6 @@
 # Documentação Completa — Aplicação Dashboard Bar Rua Direita / GAM
 
-**Versão:** 1.2  
+**Versão:** 1.3  
 **Data:** 2026-04-13  
 **Projeto:** `menver/bar-rua-direita-dashboard`
 
@@ -230,6 +230,17 @@ Componentes principais:
   - `Realizado Pago`
   - `Provisionado`
   - `Pag. + Prov.`
+- Comparação visual por cor nas colunas monetárias:
+  - azul = dentro da meta
+  - amarelo = a partir de 90% da meta
+  - vermelho = acima da meta
+
+Na tabela de macrogrupos, a aplicação também exibe:
+- `Realizado Pago`
+- `Provisionado`
+- `Pag. + Prov.`
+
+Esses valores usam a mesma lógica de leitura do mês corrente e da mesma referência de meta monetária do macrogrupo.
 
 Regra de negócio atual da redistribuição:
 - `Realizado Pago`, `Provisionado` e `Pag. + Prov.` usam sempre o mês corrente no fuso `America/Sao_Paulo`

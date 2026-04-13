@@ -383,6 +383,41 @@ def _monthly_series_abs_by_date(table: str, date_col: str, tag: str, start: Opti
     return meses, totais
 
 
+def _total_abs_by_date(
+    table: str,
+    date_col: str,
+    tag: str,
+    start: Optional[date],
+    end: Optional[date],
+    plano: Optional[str],
+    *,
+    status_provisionado: bool = False,
+) -> float:
+    where = [f"{date_col} IS NOT NULL", "tag = :tag"]
+    params = {"tag": tag}
+    if start:
+        where.append(f"{date_col} >= :start")
+        params["start"] = start
+    if end:
+        where.append(f"{date_col} <= :end")
+        params["end"] = end
+    if plano and plano != "__ALL__":
+        where.append("plano_contas = :plano")
+        params["plano"] = plano
+    if status_provisionado:
+        where.append("status = :status")
+        params["status"] = "Provisionado"
+
+    q = f"""
+        SELECT COALESCE(SUM(ABS(COALESCE(valor,0))), 0) as total
+        FROM {table}
+        WHERE {' AND '.join(where)}
+    """
+    with engine.connect() as conn:
+        total = conn.execute(text(q), params).scalar() or 0
+    return float(total or 0.0)
+
+
 def _bar_monthly_provisionado(prov_table: str, tag: str, title: str, start: Optional[date], end: Optional[date], plano: Optional[str]):
     x, y = _monthly_series_provisionado(prov_table, tag, start, end, plano)
     y = [abs(v) for v in y]
@@ -1695,6 +1730,25 @@ def dashboard(
         p5_meta_fixos_pct_v = float(budget_target.get('meta_fixos_pct') or 33.0)
         p5_meta_invest_pct_v = float(budget_target.get('meta_invest_pct') or 12.0)
 
+    p5_gv_pago = _total_abs_by_date(
+        pagamentos_table, 'pgto_date', 'Gastos_Variaveis', current_month_start, current_month_end, plano
+    )
+    p5_gv_prov = _total_abs_by_date(
+        prov_table, 'venc_date', 'Gastos_Variaveis', current_month_start, current_month_end, plano, status_provisionado=True
+    )
+    p5_gf_pago = _total_abs_by_date(
+        pagamentos_table, 'pgto_date', 'Gastos_Fixos', current_month_start, current_month_end, plano
+    )
+    p5_gf_prov = _total_abs_by_date(
+        prov_table, 'venc_date', 'Gastos_Fixos', current_month_start, current_month_end, plano, status_provisionado=True
+    )
+    p5_inv_pago = _total_abs_by_date(
+        pagamentos_table, 'pgto_date', 'Investimentos', current_month_start, current_month_end, plano
+    )
+    p5_inv_prov = _total_abs_by_date(
+        prov_table, 'venc_date', 'Investimentos', current_month_start, current_month_end, plano, status_provisionado=True
+    )
+
     # KPI cards (Página 1)
     receita_vendas = _total(pagamentos_table, 'Receitas', p1c_start, p1c_end, plano)
     receita_nao_op = _total(pagamentos_table, 'Receita_Nao_Operacional', p1c_start, p1c_end, plano)
@@ -2449,9 +2503,30 @@ def dashboard(
             "p5_meta_fixos_pct": _format_br(p5_meta_fixos_pct_v),
             "p5_meta_invest_pct": _format_br(p5_meta_invest_pct_v),
             "p5_macro_rows": [
-                {"grupo": "Gastos Variáveis", "pct": p5_meta_variaveis_pct_v, "valor": (float(p5_forecast_revenue_v or 0.0) * p5_meta_variaveis_pct_v / 100.0)},
-                {"grupo": "Gastos Fixos", "pct": p5_meta_fixos_pct_v, "valor": (float(p5_forecast_revenue_v or 0.0) * p5_meta_fixos_pct_v / 100.0)},
-                {"grupo": "Investimentos", "pct": p5_meta_invest_pct_v, "valor": (float(p5_forecast_revenue_v or 0.0) * p5_meta_invest_pct_v / 100.0)},
+                {
+                    "grupo": "Gastos Variáveis",
+                    "pct": p5_meta_variaveis_pct_v,
+                    "valor": (float(p5_forecast_revenue_v or 0.0) * p5_meta_variaveis_pct_v / 100.0),
+                    "realizado_pago": p5_gv_pago,
+                    "provisionado": p5_gv_prov,
+                    "pago_mais_prov": p5_gv_pago + p5_gv_prov,
+                },
+                {
+                    "grupo": "Gastos Fixos",
+                    "pct": p5_meta_fixos_pct_v,
+                    "valor": (float(p5_forecast_revenue_v or 0.0) * p5_meta_fixos_pct_v / 100.0),
+                    "realizado_pago": p5_gf_pago,
+                    "provisionado": p5_gf_prov,
+                    "pago_mais_prov": p5_gf_pago + p5_gf_prov,
+                },
+                {
+                    "grupo": "Investimentos",
+                    "pct": p5_meta_invest_pct_v,
+                    "valor": (float(p5_forecast_revenue_v or 0.0) * p5_meta_invest_pct_v / 100.0),
+                    "realizado_pago": p5_inv_pago,
+                    "provisionado": p5_inv_prov,
+                    "pago_mais_prov": p5_inv_pago + p5_inv_prov,
+                },
             ],
             "p5_contas_variaveis": _build_budget_account_rows(
                 pagamentos_table,

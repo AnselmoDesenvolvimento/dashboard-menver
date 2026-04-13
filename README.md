@@ -11,11 +11,13 @@ Fonte de verdade do código e operação local da stack.
 - `scripts/backup-db.sh` — backup rápido do Postgres
 - `scripts/smoke.sh` — validação funcional básica
 
-## Hardening aplicado
-1. Fonte de código foi sincronizada do container em produção para este diretório.
+## Estado atual
+1. O repositório local é a fonte de trabalho e pode divergir da produção até haver deploy intencional.
 2. Compose padronizado com variáveis via `.env` (não versionar segredos).
-3. Entrada de Página 4 removida temporariamente (até regra de negócio ser fechada).
-4. Endpoint `/pareto_items` ativo para drilldown sem 404.
+3. O dashboard já opera com navegação por páginas 1 a 6.
+4. A Página 5 consolida metas por macrogrupo e redistribuição por contas com leitura do mês corrente.
+5. A Página 6 concentra previsibilidade com Monte Carlo, histórico de runs e revisão de confiabilidade.
+6. Endpoint `/pareto_items` ativo para drilldown sem 404.
 
 ## Setup
 ```bash
@@ -40,5 +42,5 @@ docker compose up -d --build
 
 ## Próximos passos recomendados
 - Rotacionar `ADMIN_UPDATE_TOKEN` e `POSTGRES_PASSWORD`.
-- Fechar regra de negócio da Página 4 e implementar backend correspondente.
+- Formalizar governança de publicação entre branch local, GitHub e produção.
 - Definir rotina de atualização de dados com trilha de auditoria (quem/quando/arquivo).
