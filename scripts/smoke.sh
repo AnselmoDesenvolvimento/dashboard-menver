@@ -5,6 +5,9 @@ BASE_URL="${1:-http://127.0.0.1:8088}"
 echo "[smoke] GET / page=1"
 curl -fsS "$BASE_URL/?page=1&business=brd&plano=__ALL__" >/dev/null
 
+echo "[smoke] GET / page=5"
+curl -fsS "$BASE_URL/?page=5&business=brd&plano=__ALL__" >/dev/null
+
 echo "[smoke] GET /pareto"
 PARETO_JSON="$(curl -fsS "$BASE_URL/pareto?tag=Gastos_Variaveis&month=2026-02-01&business=brd&plano=__ALL__")"
 

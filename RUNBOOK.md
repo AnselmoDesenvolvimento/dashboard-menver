@@ -21,6 +21,12 @@ cd /root/.openclaw/workspace/menver/bar-rua-direita-dashboard
 ./scripts/update_from_drive.sh
 ```
 
+### Via deploy seguro da aplicação
+```bash
+cd /root/.openclaw/workspace/menver/bar-rua-direita-dashboard
+APP_URL=http://127.0.0.1:8088 ./scripts/production_deploy_safe.sh
+```
+
 ---
 
 ## 2) O que a atualização faz
@@ -39,10 +45,24 @@ cd /root/.openclaw/workspace/menver/bar-rua-direita-dashboard
 
 - Status final do update: `success` (returncode 0)
 - `DQ_OK`
-- Smoke OK (`/`, `/pareto`, `/pareto_items`)
+- Smoke OK (`/?page=1`, `/?page=5`, `/pareto`, `/pareto_items`)
 - Dashboard renderizando BRD/GAM sem erro
 
----
+## 3.1 Critérios de abortar antes de publicar
+
+- `bash -n` falhar em `scripts/update_from_drive.sh` ou `scripts/smoke.sh`
+- Endpoint `/admin/update-data/status` não responder na versão corrente
+- Smoke da versão corrente falhar antes do rebuild
+- Backup do banco não for gerado com sucesso
+
+## 3.2 Critérios de rollback imediato
+
+- App não voltar a responder após `docker compose up -d --build`
+- Smoke pós-release falhar
+- Página 5 renderizar erro ao abrir metas do mês corrente
+- Endpoint `/admin/update-data/status` deixar de responder após o release
+
+--- 
 
 ## 4) Diagnóstico rápido de erro
 
@@ -69,6 +89,22 @@ cd /root/.openclaw/workspace/menver/bar-rua-direita-dashboard
 
 ### Restore (quando necessário)
 > Executar com cautela e janela de manutenção.
+```bash
+gunzip -c ./backups/<arquivo>.sql.gz | docker exec -i bar-rua-direita-dashboard-db-1 psql -U brd -d bar_rua_direita
+```
+
+### Retomada da aplicação para a versão anterior
+1. Identificar o commit anterior salvo no manifesto `backups/release-<timestamp>/release.env`.
+2. Voltar o código da aplicação:
+```bash
+git checkout <commit_anterior>
+docker compose up -d --build
+```
+3. Validar com smoke:
+```bash
+./scripts/smoke.sh http://127.0.0.1:8088
+```
+4. Restaurar a base apenas se o problema envolver inconsistência de dados ou falha durante atualização:
 ```bash
 gunzip -c ./backups/<arquivo>.sql.gz | docker exec -i bar-rua-direita-dashboard-db-1 psql -U brd -d bar_rua_direita
 ```
