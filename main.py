@@ -913,41 +913,29 @@ def _build_budget_account_rows(
         status='Provisionado',
     )
 
+    realizado_map = {str(item["conta"]): float(item["realizado"] or 0.0) for item in realizado_rows}
+    contas = sorted(set(realizado_map.keys()) | set(provisionado_map.keys()))
+    total_base = sum((realizado_map.get(conta, 0.0) + provisionado_map.get(conta, 0.0)) for conta in contas)
+
     rows = []
-    seen = set()
-    for item in realizado_rows:
-        conta = item["conta"]
-        realizado_pago = float(item["realizado"] or 0.0)
+    for conta in contas:
+        realizado_pago = float(realizado_map.get(conta, 0.0) or 0.0)
         provisionado = float(provisionado_map.get(conta, 0.0) or 0.0)
+        pago_mais_prov = realizado_pago + provisionado
+        share = (pago_mais_prov / total_base) if total_base else 0.0
         rows.append(
             {
-                **item,
-                "meta_valor": float(meta_total or 0.0) * float(item["share"] or 0.0),
+                "conta": conta,
+                "realizado": realizado_pago,
+                "share": share,
+                "meta_valor": float(meta_total or 0.0) * share,
                 "realizado_pago": realizado_pago,
                 "provisionado": provisionado,
-                "pago_mais_prov": realizado_pago + provisionado,
+                "pago_mais_prov": pago_mais_prov,
             }
         )
-        seen.add(conta)
 
-    # Contas apenas provisionadas ficam visíveis na tabela, mas sem alterar a participação/meta do realizado.
-    extra_rows = []
-    for conta, provisionado in provisionado_map.items():
-        if conta in seen:
-            continue
-        extra_rows.append(
-            {
-                "conta": conta,
-                "realizado": 0.0,
-                "share": 0.0,
-                "meta_valor": 0.0,
-                "realizado_pago": 0.0,
-                "provisionado": provisionado,
-                "pago_mais_prov": provisionado,
-            }
-        )
-    extra_rows.sort(key=lambda row: (-float(row["provisionado"] or 0.0), row["conta"]))
-    rows.extend(extra_rows)
+    rows.sort(key=lambda row: (-float(row["pago_mais_prov"] or 0.0), row["conta"]))
     return rows
 
 

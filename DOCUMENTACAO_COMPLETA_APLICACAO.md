@@ -1,7 +1,7 @@
 # Documentação Completa — Aplicação Dashboard Bar Rua Direita / GAM
 
-**Versão:** 1.1  
-**Data:** 2026-03-17  
+**Versão:** 1.2  
+**Data:** 2026-04-13  
 **Projeto:** `menver/bar-rua-direita-dashboard`
 
 ---
@@ -17,7 +17,8 @@ A aplicação consolida indicadores financeiros e operacionais por período, com
 - análise operacional (gastos fixos/variáveis/investimentos e margem de contribuição);
 - análise de provisionamentos;
 - análises de endividamento (Página 4);
-- análises probabilísticas de previsibilidade (Página 5) com Monte Carlo, sensibilidade, trilha de auditoria e revisão de confiabilidade.
+- análise de metas por macrogrupo e redistribuição por contas (Página 5);
+- análises probabilísticas de previsibilidade (Página 6) com Monte Carlo, sensibilidade, trilha de auditoria e revisão de confiabilidade.
 
 Também existe um fluxo operacional de **atualização de dados via Google Drive** com validação de qualidade e smoke test.
 
@@ -101,6 +102,8 @@ Renderiza o dashboard HTML com filtros:
 - página 2: `p2_charts_start`, `p2_charts_end`, `p2_vel_start`, `p2_vel_end`, `p2_vel_preset`
 - página 3: `p3_start`, `p3_end`, `p3_pe_mode`
 - página 4: `p4_start`, `p4_end`
+- página 5: `p5_forecast_revenue`, `p5_meta_variaveis_pct`, `p5_meta_fixos_pct`, `p5_meta_invest_pct`, `p5_save`
+- página 6: `p6_horizon`, `p6_iterations`, `p6_target_revenue`, `p6_margin_floor`, `p6_runs_start`, `p6_runs_end`, `p6_runs_limit`, `p6_paths_lines`, `p6_run_id`, `p6_profit_min`, `p6_profit_max`, `p6_execute`
 
 ### `GET /pareto`
 Calcula Pareto por `plano_contas` para um `tag` e `month` (com interseção opcional de janela de gráficos).
@@ -213,7 +216,31 @@ Componentes principais:
 - Receitas vs margens por abordagem
 - Saldo mensal e acumulado (pagamento - compra)
 
-### Página 5 — Previsibilidade
+### Página 5 — Metas
+- Formulário de metas por macrogrupo
+- Tabela de metas por macrogrupo
+- Tabelas de redistribuição por contas para:
+  - gastos variáveis
+  - gastos fixos
+  - investimentos
+- Colunas por conta:
+  - `Conta`
+  - `Participação`
+  - `Meta R$`
+  - `Realizado Pago`
+  - `Provisionado`
+  - `Pag. + Prov.`
+
+Regra de negócio atual da redistribuição:
+- `Realizado Pago`, `Provisionado` e `Pag. + Prov.` usam sempre o mês corrente no fuso `America/Sao_Paulo`
+- `Participação (%)` é calculada por macrogrupo usando a fórmula:
+  - `(Realizado Pago + Provisionado da conta) / soma de (Realizado Pago + Provisionado) de todas as contas do macrogrupo no mês corrente`
+- `Meta R$` da conta é calculada como:
+  - `Meta total do macrogrupo x Participação da conta`
+- Contas que tenham apenas provisionamento também entram na distribuição de `Participação (%)` e `Meta R$`
+- A redistribuição é feita separadamente por macrogrupo e agrupada por `plano_contas`
+
+### Página 6 — Previsibilidade
 - Formulário de simulação (horizonte, iterações, meta, piso de margem)
 - Cards executivos de probabilidade/risco
 - Tabela de cenários P10/P50/P90
@@ -331,7 +358,7 @@ curl -s http://127.0.0.1:8088/admin/update-data/status | jq
 
 ---
 
-## 11) Critérios atuais de previsibilidade (Página 5)
+## 11) Critérios atuais de previsibilidade (Página 6)
 
 Critérios implementados para suportar previsibilidade com governança:
 
@@ -343,7 +370,7 @@ Critérios implementados para suportar previsibilidade com governança:
 6. **Revisão de confiabilidade** via backtest (selo Alta/Média/Baixa).
 7. **UX operacional**: modal de ajuda, padrão BR para números e loader de execução.
 
-### 11.1 Espaços de melhoria para tornar a Página 5 mais assertiva
+### 11.1 Espaços de melhoria para tornar a Página 6 mais assertiva
 
 Prioridade alta:
 - **Janela de treino explícita para a simulação** (hoje a simulação usa histórico disponível; expor opção de janela de treino melhora transparência).
