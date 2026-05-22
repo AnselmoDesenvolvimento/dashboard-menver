@@ -18,9 +18,22 @@ services:
       db:
         condition: service_started
     environment:
+      APP_NAME: ${APP_NAME:-dashboard-menver}
+      APP_ENV: ${APP_ENV:-development}
+      APP_DATA_SOURCE: ${APP_DATA_SOURCE:-google_sheet}
+      APP_INTERNAL_PORT: ${APP_INTERNAL_PORT:-8092}
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-brd}:${POSTGRES_PASSWORD:-brd_pass_change}@db:5432/${POSTGRES_DB:-bar_rua_direita}
       ADMIN_UPDATE_TOKEN: ${ADMIN_UPDATE_TOKEN}
       ALLOW_UNAUTH_UPDATE: ${ALLOW_UNAUTH_UPDATE:-false}
+      OMIE_SYNC_ENABLED: ${OMIE_SYNC_ENABLED:-false}
+      OMIE_WEBHOOK_ENABLED: ${OMIE_WEBHOOK_ENABLED:-false}
+      OMIE_SHADOW_MODE: ${OMIE_SHADOW_MODE:-true}
+      OMIE_APP_KEY: ${OMIE_APP_KEY}
+      OMIE_APP_SECRET: ${OMIE_APP_SECRET}
+      OMIE_REGISTROS_POR_PAGINA: ${OMIE_REGISTROS_POR_PAGINA:-100}
+      OMIE_API_TIMEOUT: ${OMIE_API_TIMEOUT:-60}
+      OMIE_SYNC_START_DATE: ${OMIE_SYNC_START_DATE:-2025-01-01}
+      OMIE_INCREMENTAL_LOOKBACK_DAYS: ${OMIE_INCREMENTAL_LOOKBACK_DAYS:-15}
       UPDATE_WORKDIR: ${UPDATE_WORKDIR:-/app}
       UPDATE_COMMAND: ${UPDATE_COMMAND:-./scripts/update_from_drive.sh}
       UPDATE_TIMEOUT_SEC: ${UPDATE_TIMEOUT_SEC:-1800}
@@ -30,12 +43,18 @@ services:
       GOG_KEYRING_PASSWORD: ${GOG_KEYRING_PASSWORD}
       GOG_ACCOUNT: ${GOG_ACCOUNT:-mauricio.anselmo.menver@gmail.com}
     ports:
-      - "${APP_PORT:-8088}:8080"
+      - "${APP_PORT:-8092}:${APP_INTERNAL_PORT:-8092}"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${APP_INTERNAL_PORT:-8092}/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     volumes:
       - ./:/app
-      - /usr/local/bin/gog:/usr/local/bin/gog:ro
-      - /root/.config/gogcli:/root/.config/gogcli:ro
-      - /root/.config/rclone:/root/.config/rclone:ro
+      - ${GOG_BIN_PATH:-/usr/local/bin/gog}:/usr/local/bin/gog:ro
+      - ${GOG_CONFIG_DIR:-/root/.config/gogcli}:/root/.config/gogcli:ro
+      - ${RCLONE_CONFIG_DIR:-/root/.config/rclone}:/root/.config/rclone:ro
 
 
 volumes:

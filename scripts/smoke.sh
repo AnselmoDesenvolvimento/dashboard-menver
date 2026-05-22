@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-BASE_URL="${1:-http://127.0.0.1:8088}"
+BASE_URL="${1:-http://127.0.0.1:8092}"
 
 echo "[smoke] GET / page=1"
 curl -fsS "$BASE_URL/?page=1&business=brd&plano=__ALL__" >/dev/null

@@ -3,6 +3,8 @@ set -euo pipefail
 
 ACCOUNT="${GOG_ACCOUNT:-mauricio.anselmo.menver@gmail.com}"
 BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+APP_CONTAINER="${APP_CONTAINER:-dashboard-menver-app-1}"
+APP_PORT="${APP_PORT:-8092}"
 
 ENV_FILE="/root/.config/gogcli/gog.env"
 if [ -f "$ENV_FILE" ]; then
@@ -13,6 +15,37 @@ fi
 
 ACCOUNT="${GOG_ACCOUNT:-$ACCOUNT}"
 
+preflight() {
+  echo "[update] preflight"
+  command -v gog >/dev/null 2>&1 || {
+    echo "[update] ERRO: gog indisponível no ambiente atual"
+    exit 1
+  }
+  [ -d "/root/.config/gogcli" ] || {
+    echo "[update] ERRO: diretório /root/.config/gogcli não encontrado"
+    exit 1
+  }
+  [ -f "/root/.config/gogcli/credentials.json" ] || {
+    echo "[update] ERRO: credentials.json do gog não encontrado"
+    exit 1
+  }
+  [ -n "${ACCOUNT:-}" ] || {
+    echo "[update] ERRO: GOG_ACCOUNT não definido"
+    exit 1
+  }
+  gog auth credentials list >/dev/null 2>&1 || {
+    echo "[update] ERRO: gog sem credenciais OAuth utilizáveis"
+    exit 1
+  }
+  echo "[update] preflight OK"
+}
+
+if [[ "${1:-}" == "--preflight" ]]; then
+  preflight
+  exit 0
+fi
+
+preflight
 
 TMP_DIR="$BASE_DIR/tmp_update"
 mkdir -p "$TMP_DIR"
@@ -38,7 +71,7 @@ done
 echo "[update] carregando para o Postgres (substituição total por tabela)..."
 
 if command -v docker >/dev/null 2>&1; then
-  PY_RUNNER="docker exec -i bar-rua-direita-dashboard-app-1 sh -lc 'python -'"
+  PY_RUNNER="docker exec -i ${APP_CONTAINER} sh -lc 'python -'"
 else
   PY_RUNNER="python -"
 fi
@@ -123,8 +156,8 @@ PY
 
 echo "[update] pós-validação..."
 if command -v docker >/dev/null 2>&1; then
-  docker exec bar-rua-direita-dashboard-app-1 sh -lc 'python /app/ops/check_data_divergence.py'
-  SMOKE_URL="http://127.0.0.1:8088"
+  docker exec "${APP_CONTAINER}" sh -lc 'python /app/ops/check_data_divergence.py'
+  SMOKE_URL="http://127.0.0.1:${APP_PORT}"
 else
   python /workspace/ops/check_data_divergence.py
   SMOKE_URL="http://127.0.0.1:8080"

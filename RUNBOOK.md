@@ -1,4 +1,4 @@
-# RUNBOOK — Dashboard Bar Rua Direita / GAM
+# RUNBOOK — Dashboard Menver
 
 ## Objetivo
 Guia operacional rápido para manter o dashboard atualizado com confiabilidade.
@@ -17,14 +17,15 @@ Guia operacional rápido para manter o dashboard atualizado com confiabilidade.
 
 ### Via terminal (fallback)
 ```bash
-cd /root/.openclaw/workspace/menver/bar-rua-direita-dashboard
+cd /root/.openclaw/workspace/menver/dashboard-menver
+./scripts/update_from_drive.sh --preflight
 ./scripts/update_from_drive.sh
 ```
 
 ### Via deploy seguro da aplicação
 ```bash
-cd /root/.openclaw/workspace/menver/bar-rua-direita-dashboard
-APP_URL=http://127.0.0.1:8088 ./scripts/production_deploy_safe.sh
+cd /root/.openclaw/workspace/menver/dashboard-menver
+APP_URL=http://127.0.0.1:8092 ./scripts/production_deploy_safe.sh
 ```
 
 ---
@@ -68,14 +69,16 @@ APP_URL=http://127.0.0.1:8088 ./scripts/production_deploy_safe.sh
 
 ### Ver status da última execução
 ```bash
-curl -s http://127.0.0.1:8088/admin/update-data/status | jq
+curl -s http://127.0.0.1:8092/admin/update-data/status | jq
 ```
 
 ### Erros comuns
 - `No such file or directory` → caminho do `UPDATE_COMMAND` incorreto
-- `gog: command not found` → montagem/binário gog indisponível no container
+- `gog: command not found` / `gog indisponível` → montagem/binário gog indisponível no container
+- `credentials.json do gog não encontrado` → falta montar o diretório autenticado do `gog`
+- `gog sem credenciais OAuth utilizáveis` → executar autenticação OAuth do `gog` antes do update
 - `unauthorized` → modo com token ativo e token inválido
-- erro no smoke por porta → validar contexto host/container (8088/8080)
+- erro no smoke por porta → validar contexto host/container (8092/8080)
 
 ---
 
@@ -83,14 +86,14 @@ curl -s http://127.0.0.1:8088/admin/update-data/status | jq
 
 ### Backup
 ```bash
-cd /root/.openclaw/workspace/menver/bar-rua-direita-dashboard
+cd /root/.openclaw/workspace/menver/dashboard-menver
 ./scripts/backup-db.sh ./backups
 ```
 
 ### Restore (quando necessário)
 > Executar com cautela e janela de manutenção.
 ```bash
-gunzip -c ./backups/<arquivo>.sql.gz | docker exec -i bar-rua-direita-dashboard-db-1 psql -U brd -d bar_rua_direita
+gunzip -c ./backups/<arquivo>.sql.gz | docker exec -i dashboard-menver-db-1 psql -U brd -d bar_rua_direita
 ```
 
 ### Retomada da aplicação para a versão anterior
@@ -102,11 +105,11 @@ docker compose up -d --build
 ```
 3. Validar com smoke:
 ```bash
-./scripts/smoke.sh http://127.0.0.1:8088
+./scripts/smoke.sh http://127.0.0.1:8092
 ```
 4. Restaurar a base apenas se o problema envolver inconsistência de dados ou falha durante atualização:
 ```bash
-gunzip -c ./backups/<arquivo>.sql.gz | docker exec -i bar-rua-direita-dashboard-db-1 psql -U brd -d bar_rua_direita
+gunzip -c ./backups/<arquivo>.sql.gz | docker exec -i dashboard-menver-db-1 psql -U brd -d bar_rua_direita
 ```
 
 ---
@@ -116,4 +119,5 @@ gunzip -c ./backups/<arquivo>.sql.gz | docker exec -i bar-rua-direita-dashboard-
 - Toda mudança estrutural deve ser versionada no workspace.
 - Sempre validar com DQ + smoke após intervenção.
 - Não reativar Página 4 sem regra de negócio formal definida.
+- Manter rollback para a fonte Google Sheets até a integração Omie estar validada.
 - Manter este runbook atualizado a cada alteração relevante.

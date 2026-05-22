@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import random
 import statistics
@@ -9,17 +10,33 @@ from pathlib import Path
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.responses import JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import create_engine, text
+
+from financial_data_repositories import (
+    build_financial_data_repository,
+)
+from integrations.omie.dashboard_views import ensure_dashboard_compatibility_views
+from integrations.omie.audit import build_omie_audit_snapshot
+from integrations.omie.webhooks import enqueue_webhook_event
+from integrations.omie.shadow_compare import compare_shadow_period
 
 import plotly.graph_objects as go
 import plotly.io as pio
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+APP_DATA_SOURCE = os.environ.get("APP_DATA_SOURCE", "google_sheet")
+OMIE_SHADOW_MODE = os.environ.get("OMIE_SHADOW_MODE", "false").strip().lower() == "true"
+OMIE_WEBHOOK_ENABLED = os.environ.get("OMIE_WEBHOOK_ENABLED", "false").strip().lower() == "true"
+financial_data_repository = build_financial_data_repository(APP_DATA_SOURCE)
+logger = logging.getLogger(__name__)
+
+if APP_DATA_SOURCE.strip().lower() == "omie_database":
+    ensure_dashboard_compatibility_views(engine)
 
 app = FastAPI()
 
@@ -27,6 +44,66 @@ from fastapi.staticfiles import StaticFiles
 app.mount('/static', StaticFiles(directory='.'), name='static')
 
 templates = Jinja2Templates(directory="templates")
+
+
+@app.get("/health")
+def health():
+    return {
+        "ok": True,
+        "app_name": os.environ.get("APP_NAME", "dashboard-menver"),
+        "app_env": os.environ.get("APP_ENV", "development"),
+        "app_data_source": APP_DATA_SOURCE,
+    }
+
+
+@app.get("/internal/omie-shadow/compare")
+def omie_shadow_compare(start_date: str, end_date: str, business: str = "brd"):
+    if not OMIE_SHADOW_MODE:
+        raise HTTPException(status_code=404, detail="OMIE shadow mode is disabled.")
+    report = compare_shadow_period(DATABASE_URL, start_date, end_date, business_slug=business)
+    logger.info(
+        "omie_shadow_compare start_date=%s end_date=%s google_sheet_total=%s omie_total=%s difference_total=%s",
+        start_date,
+        end_date,
+        report["google_sheet_total"],
+        report["omie_total"],
+        report["difference_total"],
+    )
+    return report
+
+
+@app.get("/admin/omie-audit", response_class=HTMLResponse)
+def admin_omie_audit(
+    request: Request,
+    token: Optional[str] = None,
+    business: str = "brd",
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+):
+    if not _is_authorized(token):
+        return JSONResponse({"ok": False, "error": "unauthorized"}, status_code=401)
+    start = _parse_date(start_date)
+    end = _parse_date(end_date)
+    audit = build_omie_audit_snapshot(
+        DATABASE_URL,
+        business_slug=business,
+        start_date=start,
+        end_date=end,
+    )
+    return templates.TemplateResponse(
+        request=request,
+        name="omie_audit.html",
+        context={"audit": audit, "business_slug": business},
+    )
+
+
+@app.post("/omie/webhooks")
+async def omie_webhook(request: Request, business: str = "brd"):
+    if not OMIE_WEBHOOK_ENABLED:
+        raise HTTPException(status_code=404, detail="Omie webhook is disabled.")
+    payload = await request.json()
+    event_id = enqueue_webhook_event(DATABASE_URL, payload, business_slug=business)
+    return {"ok": True, "event_id": event_id}
 
 # Admin update runner
 ADMIN_UPDATE_TOKEN = os.environ.get("ADMIN_UPDATE_TOKEN", "")
@@ -232,10 +309,8 @@ def _format_dt_br(dt_value) -> str:
 
 
 def _tables(business: str):
-    business = (business or 'brd').lower()
-    if business in ('gam', 'gamasian', 'gamasianbar'):
-        return 'pagamentos_gam', 'provisionamentos_gam', 'compras_gam'
-    return 'pagamentos', 'provisionamentos', 'compras'
+    tables = financial_data_repository.get_transactions(business)
+    return tables.pagamentos, tables.provisionamentos, tables.compras
 
 
 def _get_planos(pagamentos_table: str):

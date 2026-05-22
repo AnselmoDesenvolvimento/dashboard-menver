@@ -31,6 +31,6 @@ echo "[probe] executando update completo..."
 bash -lc 'set -a; [ -f /root/.config/gogcli/gog.env ] && . /root/.config/gogcli/gog.env; set +a; ./scripts/update_from_drive.sh'
 
 echo "[probe] smoke pós-update..."
-./scripts/smoke.sh "http://127.0.0.1:8088"
+./scripts/smoke.sh "http://127.0.0.1:8092"
 
 echo "=== WEEKLY UPDATE PROBE OK $(date --iso-8601=seconds) ==="

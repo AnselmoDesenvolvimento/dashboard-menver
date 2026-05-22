@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Auditoria Omie — {{ business_slug }}</title>
+  <style>
+    body{font-family:Arial,sans-serif;background:#f8fafc;color:#0f172a;margin:0;padding:24px}
+    .wrap{max-width:1100px;margin:0 auto}
+    h1,h2{margin:0 0 12px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:18px 0}
+    .card,.panel{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:16px}
+    .value{font-size:28px;font-weight:700}
+    table{width:100%;border-collapse:collapse;background:#fff}
+    th,td{padding:10px;border-bottom:1px solid #e2e8f0;text-align:left}
+    th{background:#f1f5f9}
+    .muted{color:#475569}
+    .stack{display:grid;gap:18px}
+    .pill{display:inline-block;background:#e2e8f0;border-radius:999px;padding:4px 10px}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <h1>Auditoria da integração Omie</h1>
+    <p class="muted">Negócio: <span class="pill">{{ business_slug }}</span></p>
+
+    <section class="grid">
+      <div class="card"><div class="muted">Categorias importadas</div><div class="value">{{ audit.categories_total }}</div></div>
+      <div class="card"><div class="muted">Sem classificação</div><div class="value">{{ audit.categories_unclassified|length }}</div></div>
+      <div class="card"><div class="muted">Movimentos brutos</div><div class="value">{{ audit.raw_total }}</div></div>
+      <div class="card"><div class="muted">Movimentos normalizados</div><div class="value">{{ audit.normalized_total }}</div></div>
+    </section>
+
+    <section class="stack">
+      <div class="panel">
+        <h2>Última sincronização</h2>
+        <p>Última sincronização de categorias: {{ audit.last_category_sync or "não disponível" }}</p>
+        <p>Última importação bruta: {{ audit.last_raw_import or "não disponível" }}</p>
+      </div>
+
+      <div class="panel">
+        <h2>Categorias sem classificação</h2>
+        {% if audit.categories_unclassified %}
+        <table>
+          <thead><tr><th>Código</th><th>Descrição</th></tr></thead>
+          <tbody>{% for row in audit.categories_unclassified %}<tr><td>{{ row.codigo }}</td><td>{{ row.descricao }}</td></tr>{% endfor %}</tbody>
+        </table>
+        {% else %}
+        <p>Nenhuma categoria sem classificação.</p>
+        {% endif %}
+      </div>
+
+      <div class="panel">
+        <h2>Últimos erros</h2>
+        {% if audit.last_errors %}
+        <table>
+          <thead><tr><th>Origem</th><th>Status</th><th>Erro</th></tr></thead>
+          <tbody>{% for row in audit.last_errors %}<tr><td>{{ row.job_type or row.event_id }}</td><td>{{ row.status }}</td><td>{{ row.error_message }}</td></tr>{% endfor %}</tbody>
+        </table>
+        {% else %}
+        <p>Nenhum erro recente registrado.</p>
+        {% endif %}
+      </div>
+
+      <div class="panel">
+        <h2>Resumo mensal por macro_group</h2>
+        <table>
+          <thead><tr><th>Mês</th><th>Macro group</th><th>Transações</th><th>Total</th></tr></thead>
+          <tbody>{% for row in audit.monthly_summary %}<tr><td>{{ row.month }}</td><td>{{ row.macro_group }}</td><td>{{ row.transactions }}</td><td>{{ "%.2f"|format(row.total or 0) }}</td></tr>{% endfor %}</tbody>
+        </table>
+      </div>
+
+      <div class="panel">
+        <h2>Comparação Google Sheets x Omie</h2>
+        {% if audit.comparison %}
+        <p class="muted">Período: {{ audit.comparison.start_date }} a {{ audit.comparison.end_date }}</p>
+        <table>
+          <thead><tr><th>Macro group</th><th>Google Sheets</th><th>Omie</th><th>Diferença</th></tr></thead>
+          <tbody>{% for row in audit.comparison.rows %}<tr><td>{{ row.macro_group }}</td><td>{{ "%.2f"|format(row.google_sheet_total or 0) }}</td><td>{{ "%.2f"|format(row.omie_total or 0) }}</td><td>{{ "%.2f"|format(row.difference or 0) }}</td></tr>{% endfor %}</tbody>
+        </table>
+        {% elif audit.google_available %}
+        <p>Fonte Google Sheets disponível. Informe <code>start_date</code> e <code>end_date</code> na URL para comparar períodos.</p>
+        {% else %}
+        <p>Fonte Google Sheets indisponível neste banco.</p>
+        {% endif %}
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,17 @@
+# Configuração local segura do Codex para dashboard-menver.
+# Não adicionar credenciais, tokens ou segredos neste arquivo.
+
+[project]
+name = "dashboard-menver"
+
+[local]
+port = 8092
+preserve_google_sheets_rollback = true
+
+[workflow]
+small_steps = true
+avoid_dashboard_visual_changes_without_request = true
+avoid_financial_rule_changes_before_omie_validation = true
+list_changed_files_in_summary = true
+report_test_commands_in_summary = true
+optimize_token_usage = true

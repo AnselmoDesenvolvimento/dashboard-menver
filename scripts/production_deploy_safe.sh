@@ -4,7 +4,8 @@ set -euo pipefail
 BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$BASE_DIR"
 
-APP_URL="${APP_URL:-http://127.0.0.1:8088}"
+APP_URL="${APP_URL:-http://127.0.0.1:8092}"
+CONTAINER_DB="${CONTAINER_DB:-dashboard-menver-db-1}"
 BACKUP_DIR="${BACKUP_DIR:-$BASE_DIR/backups}"
 TS="$(date +%Y%m%d-%H%M%S)"
 MANIFEST_DIR="${BACKUP_DIR}/release-${TS}"
@@ -66,5 +67,5 @@ cat <<EOF
   git checkout ${CURRENT_COMMIT}
   docker compose up -d --build
 [deploy] rollback de base:
-  gunzip -c "${LATEST_BACKUP}" | docker exec -i bar-rua-direita-dashboard-db-1 psql -U "\$POSTGRES_USER" -d "\$POSTGRES_DB"
+  gunzip -c "${LATEST_BACKUP}" | docker exec -i "${CONTAINER_DB}" psql -U "\$POSTGRES_USER" -d "\$POSTGRES_DB"
 EOF

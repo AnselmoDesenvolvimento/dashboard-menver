@@ -48,3 +48,13 @@ backups/
 .tmp/
 tmp/
 tmp_update/
+
+# Dashboard Menver local/runtime artifacts
+.venv-dashboard-menver/
+data/
+reports/
+*.docx
+~$*.docx
+*APP KEY*SECRET*.txt
+Omie - APP KEY - SECRET.txt
+
